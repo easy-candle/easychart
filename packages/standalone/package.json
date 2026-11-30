@@ -1,0 +1,16 @@
+{
+  "name": "@easy-candle/easychart-standalone",
+  "version": "1.0.0-beta.1",
+  "private": true,
+  "description": "Script-tag bundle of EasyChart with React inlined (window.EasyChart).",
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "demo": "vite --open /demo/"
+  },
+  "dependencies": {
+    "@easy-candle/easychart-core": "1.0.0-beta.1",
+    "@easy-candle/easychart-react": "1.0.0-beta.1"
+  }
+}

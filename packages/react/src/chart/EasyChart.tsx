@@ -1,0 +1,1543 @@
+import {
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type ReactNode,
+  type Ref
+} from 'react'
+import {
+  BarSeries,
+  CandlestickSeries,
+  ColorType,
+  createChart,
+  createSeriesMarkers,
+  createTextWatermark,
+  HistogramSeries,
+  LineSeries,
+  LineStyle,
+  type IChartApi,
+  type ISeriesApi,
+  type LineWidth,
+  type IPriceLine,
+  type ISeriesMarkersPluginApi,
+  type ITextWatermarkPluginApi,
+  type LogicalRange,
+  type MouseEventParams,
+  type SeriesMarker,
+  type SeriesType,
+  type TickMarkType,
+  type Time
+} from 'lightweight-charts'
+import {
+  allowedIndicatorIds,
+  buildOverlays,
+  migrateActiveIndicatorIds,
+  type ChartOverlay,
+  type IndicatorGate,
+  type IndicatorSettings
+} from '@easy-candle/easychart-core/indicators'
+import {
+  buildHeikinAshiPoint,
+  buildSeriesData,
+  toHeikinAshi,
+  type ChartType
+} from '@easy-candle/easychart-core/chart/chartTypes'
+import { alignBandBars, BandFillPrimitive } from '@easy-candle/easychart-core/chart/bandFillPrimitive'
+import { DotPlotPrimitive } from '@easy-candle/easychart-core/chart/dotPlotPrimitive'
+import { ImageWatermarkPrimitive } from '@easy-candle/easychart-core/chart/imageWatermarkPrimitive'
+import {
+  lineOverlayCanPatch,
+  lineOverlayCursor,
+  type LineOverlayCursor
+} from '@easy-candle/easychart-core/chart/overlaySeriesUpdate'
+import {
+  HISTOGRAM_PALETTE,
+  type StudyFill,
+  type StudyLevel,
+  type StudyPoint,
+  type StudyPointRole,
+  type StudyScale,
+  type StudyStyle
+} from '@easy-candle/easychart-core/indicators/studyTypes'
+import {
+  DEFAULT_EDGE_THRESHOLD,
+  describeVisibleRange,
+  historyEdgeKey,
+  type VisibleRangeInfo
+} from '@easy-candle/easychart-core/chart/visibleRange'
+import {
+  currentFocusBars,
+  focusRangeForTime,
+  logicalRangeForVisibleTimes,
+  prependedBarShift
+} from '@easy-candle/easychart-core/chart/focusRange'
+import type { Candle } from '@easy-candle/easychart-core/candleUtils'
+import { resolvePricePrecision, toChartPriceFormat } from '@easy-candle/easychart-core/pricePrecision'
+import { TIMEFRAMES } from '@easy-candle/easychart-core/timeframes'
+import {
+  formatSessionCandleTime,
+  tickMarkLabel,
+  unixSecondsFromChartTime
+} from '@easy-candle/easychart-core/chartTimezone'
+import type { ChartPalette, ChartTheme } from '@easy-candle/easychart-core/palettes'
+import { mergedFillStyle, mergedLevelStyle, mergedPlotStyle } from '../state/indicatorStyles'
+import { resolveChartPalette } from '../state/chartSettings'
+import {
+  EasyChartProvider,
+  useChartSettings,
+  useEasyChartStores,
+  useIndicatorInputs,
+  useIndicators,
+  useIndicatorStyles,
+  useOptionalEasyChartStores
+} from '../EasyChartProvider'
+import { commitIndicatorMigration } from '../state/indicators'
+import type { EasyChartStorage } from '../storage'
+import { ChartLayers } from '../layers/ChartLayers'
+import { UI_FONT_STACK } from '../drawing/svgStyles'
+import OhlcLegend from './OhlcLegend'
+import SmcOverlay from './SmcOverlay'
+import { createEmitter, createSourceTracker, type ChartPointerEvent } from '../api/events'
+import { createEasyChartHandle, type EasyChartHandle } from '../api/handle'
+import { createReplayController } from '../replay/controller'
+import { LicenseOverlay } from '../license/LicenseOverlay'
+import { useLicense } from '../license/useLicense'
+
+const DEFAULT_VISIBLE_BARS = 50
+const OSCILLATOR_PANE_HEIGHT = 120
+
+function toLineWidth(width: number): LineWidth {
+  if (width >= 4) return 4
+  if (width >= 3) return 3
+  if (width >= 2) return 2
+  return 1
+}
+
+type BandFillEntry = {
+  host: ISeriesApi<'Line'>
+  primitive: BandFillPrimitive
+}
+
+type LevelLineEntry = {
+  host: ISeriesApi<'Line'>
+  signature: string
+  lines: IPriceLine[]
+}
+
+function chartLocalization(
+  timezone: string,
+  secondsVisible: boolean
+): {
+  timeFormatter: (time: Time) => string
+  tickMarkFormatter: (time: Time, tickMarkType: TickMarkType) => string
+} {
+  return {
+    timeFormatter: (time) =>
+      formatSessionCandleTime(unixSecondsFromChartTime(time), timezone, {
+        seconds: secondsVisible,
+        offset: false
+      }),
+    tickMarkFormatter: (time, tickMarkType) => {
+      const seconds = unixSecondsFromChartTime(time)
+      if (seconds == null) return ''
+      return tickMarkLabel(seconds, tickMarkType, timezone)
+    }
+  }
+}
+
+function chartThemeOptions(palette: ChartPalette): {
+  layout: {
+    background: { type: ColorType.Solid; color: string }
+    textColor: string
+    fontFamily: string
+  }
+  grid: { vertLines: { color: string }; horzLines: { color: string } }
+} {
+  return {
+    layout: {
+      background: { type: ColorType.Solid, color: palette.background },
+      textColor: palette.text,
+      fontFamily: UI_FONT_STACK
+    },
+    grid: {
+      vertLines: { color: palette.grid },
+      horzLines: { color: palette.grid }
+    }
+  }
+}
+
+function focusLatestCandle(
+  chart: IChartApi,
+  candleCount: number,
+  leftBars = DEFAULT_VISIBLE_BARS
+): void {
+  if (!chart || candleCount <= 0) return
+
+  const last = candleCount - 1
+  const span = Math.min(leftBars, Math.max(candleCount - 1, 1))
+
+  chart.timeScale().setVisibleLogicalRange({
+    from: last - span,
+    to: last + span
+  })
+}
+
+function addSeries(
+  chart: IChartApi,
+  type: ChartType,
+  precision: number,
+  palette: ReturnType<typeof resolveChartPalette>
+): ISeriesApi<SeriesType> {
+  const priceFormat = toChartPriceFormat(precision)
+  switch (type) {
+    case 'line':
+      return chart.addSeries(LineSeries, {
+        color: palette.lineColor,
+        lineWidth: 2,
+        priceLineVisible: false,
+        lastValueVisible: false,
+        priceFormat
+      })
+    case 'bar':
+      return chart.addSeries(BarSeries, {
+        upColor: palette.upColor,
+        downColor: palette.downColor,
+        thinBars: false,
+        priceFormat
+      })
+    case 'heikinashi':
+    case 'candlestick':
+    default:
+      return chart.addSeries(CandlestickSeries, {
+        upColor: palette.upColor,
+        downColor: palette.downColor,
+        borderUpColor: palette.borderUpColor,
+        borderDownColor: palette.borderDownColor,
+        wickUpColor: palette.wickUpColor,
+        wickDownColor: palette.wickDownColor,
+        priceFormat
+      })
+  }
+}
+
+/** How the next `candles` update is applied to the series. */
+export type EasyChartSync = {
+  /** `append` patches the last bar from `currentCandle`; `replace` reloads `candles`. */
+  kind: 'replace' | 'append'
+  /** Bump to apply a new update. */
+  revision: number
+  /** On `replace`, scroll to the latest bar (default true). */
+  fitContent?: boolean
+}
+
+/** One-shot "scroll here" command; bump `revision` to apply it again. */
+export type EasyChartFocus = {
+  /** UTC seconds to bring into view when `from`/`to` are absent. */
+  time: number
+  revision: number
+  /** Exact window to restore (UTC seconds). */
+  from?: number
+  to?: number
+}
+
+export type EasyChartMarker = {
+  time: number
+  position: 'aboveBar' | 'belowBar' | 'inBar'
+  color: string
+  shape: 'arrowUp' | 'arrowDown' | 'circle' | 'square'
+  text?: string
+}
+
+export type IndicatorMigration = ReturnType<typeof migrateActiveIndicatorIds>
+
+export type EasyChartProps = {
+  /** Bars on the series, oldest first. */
+  candles: Candle[]
+  /** Bar to patch on `append` and the playhead for layers. Defaults to none. */
+  currentCandle?: Candle | null
+  sync?: EasyChartSync
+  /**
+   * `data` (default) re-applies whenever `candles` or `currentCandle` change.
+   * `revision` re-applies only when `sync.revision` or `symbol` changes.
+   */
+  syncOn?: 'data' | 'revision'
+  symbol?: string
+  timeframe: string
+  chartType?: ChartType
+  theme: ChartTheme
+  /** Decimal places for prices. Defaults to a guess from `symbol` and `candles`. */
+  pricePrecision?: number
+  /** Active indicator instance ids. Defaults to the `indicators` store, which the `ui` pieces edit. */
+  indicators?: string[]
+  /** Hide indicators the host does not allow (e.g. signed-out users). */
+  isIndicatorAllowed?: IndicatorGate
+  /**
+   * Called when legacy ids in the active list should be replaced by `migration.ids`.
+   * Without it, uncontrolled charts rewrite the `indicators` store themselves.
+   */
+  onIndicatorMigration?: (migration: IndicatorMigration) => void
+  markers?: EasyChartMarker[]
+  focus?: EasyChartFocus | null
+  /** Faint logo image drawn on the chart canvas, so snapshots include it. */
+  watermarkUrl?: string | null
+  /** Signed EasyChart license. Not needed on localhost. */
+  licenseKey?: string
+  /** Matched against the license's `appIds` where there is no hostname (Electron `file://`). */
+  appId?: string
+  emptyMessage?: ReactNode
+  showOhlcLegend?: boolean
+  /** Extra content under the OHLC legend (top-left). */
+  legend?: ReactNode
+  /** Used only when no `<EasyChartProvider>` wraps the chart. */
+  storage?: EasyChartStorage
+  onChartReady?: (chart: IChartApi | null) => void
+  /** Visible window in UTC seconds, on every pan, zoom, resize and data swap. */
+  onViewportChange?: (fromTime: number, toTime: number) => void
+  onPriceScaleWidthChange?: (width: number) => void
+  /** Fires once per loaded series when the viewport reaches the oldest bar. */
+  onReachHistoryEdge?: (info: VisibleRangeInfo) => void
+  /** Bars from either end that still count as "at the edge". */
+  edgeThreshold?: number
+  /** Overlay layers, rendered inside `<ChartLayers>`. */
+  children?: ReactNode
+  /** Imperative API: indicators, drawings, coords, save/load and events. */
+  ref?: Ref<EasyChartHandle>
+}
+
+const EMPTY_MARKERS: EasyChartMarker[] = []
+
+// Layout is inline so the chart sizes itself without the host's CSS.
+const FILL: CSSProperties = { position: 'absolute', inset: 0 }
+const LEGEND_STYLE: CSSProperties = {
+  position: 'absolute',
+  left: 4,
+  top: 4,
+  zIndex: 5,
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'flex-start',
+  gap: 2,
+  pointerEvents: 'none'
+}
+const EMPTY_STYLE: CSSProperties = {
+  position: 'absolute',
+  inset: 0,
+  zIndex: 1,
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  padding: '0 16px',
+  textAlign: 'center',
+  fontSize: 14,
+  lineHeight: '20px',
+  color: '#71717a',
+  pointerEvents: 'none'
+}
+// zinc-950/40 per theme.
+const EMPTY_BACKGROUND: Record<ChartTheme, string> = {
+  dark: 'rgba(9, 9, 11, 0.4)',
+  light: 'rgba(250, 250, 250, 0.4)'
+}
+
+/** Candle chart with indicators and overlay layers. Creates its own stores outside a provider. */
+export function EasyChart(props: EasyChartProps): ReactNode {
+  const stores = useOptionalEasyChartStores()
+  if (stores) return <EasyChartView {...props} />
+  return (
+    <EasyChartProvider storage={props.storage}>
+      <EasyChartView {...props} />
+    </EasyChartProvider>
+  )
+}
+
+function EasyChartView({
+  candles: candlesProp,
+  currentCandle: currentCandleProp = null,
+  sync: syncProp,
+  syncOn: syncOnProp = 'data',
+  symbol = '',
+  timeframe,
+  chartType = 'candlestick',
+  theme,
+  pricePrecision: pricePrecisionProp,
+  indicators,
+  isIndicatorAllowed,
+  onIndicatorMigration,
+  markers = EMPTY_MARKERS,
+  focus = null,
+  watermarkUrl,
+  licenseKey,
+  appId,
+  emptyMessage = 'No candles to display.',
+  showOhlcLegend = true,
+  legend,
+  onChartReady,
+  onViewportChange,
+  onPriceScaleWidthChange,
+  onReachHistoryEdge,
+  edgeThreshold = DEFAULT_EDGE_THRESHOLD,
+  children,
+  ref
+}: EasyChartProps) {
+  const [emitter] = useState(createEmitter)
+  const [eventSource] = useState(createSourceTracker)
+  const license = useLicense(licenseKey, appId)
+  const [replay] = useState(() => createReplayController({ emitter, source: eventSource }))
+  useEffect(() => () => replay.dispose(), [replay])
+  useLayoutEffect(() => {
+    replay.setSource(candlesProp)
+  }, [replay, candlesProp])
+  const replayView = useSyncExternalStore(replay.subscribe, replay.view, replay.view)
+  // While a replay is active the chart only ever sees revealed bars.
+  const candles = replayView ? replayView.visible : candlesProp
+  const currentCandle = replayView ? replayView.current : currentCandleProp
+  const sync = replayView ? replayView.sync : syncProp
+  const syncOn = replayView ? 'data' : syncOnProp
+  const chartStores = useEasyChartStores()
+  const storedInputs = useIndicatorInputs((s) => s.byId)
+  const storedIndicators = useIndicators((s) => s.activeIndicators)
+  const controlled = indicators !== undefined
+  const activeIds = indicators ?? storedIndicators
+  const migration = useMemo(() => migrateActiveIndicatorIds(activeIds), [activeIds])
+  useLayoutEffect(() => {
+    if (!migration.changed) return
+    if (onIndicatorMigration) onIndicatorMigration(migration)
+    else if (!controlled) commitIndicatorMigration(chartStores.indicators, chartStores.indicatorInputs)
+  }, [migration, onIndicatorMigration, controlled, chartStores])
+  const settingsByInstance = useMemo(() => {
+    if (!migration.changed) return storedInputs
+    const next: Record<string, IndicatorSettings> = { ...storedInputs }
+    for (const [id, values] of Object.entries(migration.inputs)) {
+      next[id] = { ...values, ...storedInputs[id] }
+    }
+    return next
+  }, [migration, storedInputs])
+  const overlays = useMemo(
+    () =>
+      buildOverlays(candles, allowedIndicatorIds(migration.ids, isIndicatorAllowed), settingsByInstance),
+    [candles, migration.ids, isIndicatorAllowed, settingsByInstance]
+  )
+  const indicatorStyles = useIndicatorStyles((s) => s.byId)
+  const chartSettings = useChartSettings()
+  const colorOverrides = useChartSettings((s) => s.colors)
+  const palette = useMemo(() => resolveChartPalette(theme, colorOverrides), [theme, colorOverrides])
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const chartRef = useRef<IChartApi | null>(null)
+  const seriesRef = useRef<ISeriesApi<SeriesType> | null>(null)
+  const markersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null)
+  const watermarkRef = useRef<ITextWatermarkPluginApi<Time> | null>(null)
+  const imageWatermarkRef = useRef<ImageWatermarkPrimitive | null>(null)
+  const overlaySeriesRef = useRef<Map<string, ISeriesApi<'Line'>>>(new Map())
+  const overlayCursorRef = useRef<Map<string, LineOverlayCursor>>(new Map())
+  const bandFillRef = useRef<Map<string, BandFillEntry>>(new Map())
+  const levelLineRef = useRef<Map<string, LevelLineEntry>>(new Map())
+  const oscillatorSizedRef = useRef<Set<string>>(new Set())
+  const fixedScaleKeysRef = useRef<Set<string>>(new Set())
+  const histogramSeriesRef = useRef<Map<string, ISeriesApi<'Histogram'>>>(new Map())
+  const dotPlotRef = useRef<Map<string, { host: ISeriesApi<'Line'>; primitive: DotPlotPrimitive }>>(new Map())
+  const onPriceScaleWidthChangeRef = useRef(onPriceScaleWidthChange)
+  const onReachHistoryEdgeRef = useRef(onReachHistoryEdge)
+  const onChartReadyRef = useRef(onChartReady)
+  const onViewportChangeRef = useRef(onViewportChange)
+  const edgeThresholdRef = useRef(edgeThreshold)
+  /** Series the range handler reads; kept in a ref so we can subscribe once. */
+  const rangeCandlesRef = useRef<Candle[]>([])
+  /** Invalidates a viewport rAF once a newer reset or focus has taken over. */
+  const viewportGenRef = useRef(0)
+  const rangeIntervalRef = useRef(60)
+  /** Last history edge we reported, so panning left only fires once per series. */
+  const reportedEdgeKeyRef = useRef<string | null>(null)
+  const priceScaleObserverRef = useRef<ResizeObserver | null>(null)
+  const priceScaleCellRef = useRef<HTMLElement | null>(null)
+  const priceScaleWidthRef = useRef(0)
+  const chartTypeRef = useRef(chartType)
+  const seriesTypeRef = useRef<ChartType>(chartType)
+  const haLastRef = useRef<Candle | null>(null)
+  const haPrevRef = useRef<Candle | null>(null)
+  const lastSeriesTimeRef = useRef<number | null>(null)
+  const pricePrecision = useMemo(
+    () => pricePrecisionProp ?? resolvePricePrecision(symbol, candles),
+    [pricePrecisionProp, symbol, candles]
+  )
+  const pricePrecisionRef = useRef(pricePrecision)
+  pricePrecisionRef.current = pricePrecision
+  const [chartReady, setChartReady] = useState<{
+    chart: IChartApi
+    series: ISeriesApi<SeriesType>
+  } | null>(null)
+
+  const isIndicatorAllowedRef = useRef(isIndicatorAllowed)
+  useEffect(() => {
+    isIndicatorAllowedRef.current = isIndicatorAllowed
+  }, [isIndicatorAllowed])
+  const [handle] = useState(() =>
+    createEasyChartHandle({
+      stores: chartStores,
+      emitter,
+      source: eventSource,
+      replay,
+      chart: () => chartRef.current,
+      series: () => seriesRef.current,
+      candles: () => rangeCandlesRef.current,
+      intervalSeconds: () => rangeIntervalRef.current,
+      isIndicatorAllowed: () => isIndicatorAllowedRef.current
+    })
+  )
+  useImperativeHandle(ref, () => handle, [handle])
+
+  useEffect(() => {
+    if (!chartReady) return undefined
+    const { chart } = chartReady
+    const toEvent = (param: MouseEventParams<Time>): ChartPointerEvent => {
+      const point = param.point ? { x: param.point.x, y: param.point.y } : null
+      const price = point ? seriesRef.current?.coordinateToPrice(point.y) : null
+      return {
+        time: typeof param.time === 'number' ? param.time : null,
+        price: price != null && Number.isFinite(price) ? price : null,
+        point,
+        source: 'user'
+      }
+    }
+    const onMove = (param: MouseEventParams<Time>): void => {
+      if (emitter.has('crosshair')) emitter.emit('crosshair', toEvent(param))
+    }
+    const onClick = (param: MouseEventParams<Time>): void => {
+      if (emitter.has('click')) emitter.emit('click', toEvent(param))
+    }
+    chart.subscribeCrosshairMove(onMove)
+    chart.subscribeClick(onClick)
+    return () => {
+      chart.unsubscribeCrosshairMove(onMove)
+      chart.unsubscribeClick(onClick)
+    }
+  }, [chartReady, emitter])
+
+  useEffect(() => {
+    onPriceScaleWidthChangeRef.current = onPriceScaleWidthChange
+  }, [onPriceScaleWidthChange])
+
+  useEffect(() => {
+    onChartReadyRef.current = onChartReady
+    onViewportChangeRef.current = onViewportChange
+  }, [onChartReady, onViewportChange])
+
+  useEffect(() => {
+    onReachHistoryEdgeRef.current = onReachHistoryEdge
+    edgeThresholdRef.current = edgeThreshold
+  }, [onReachHistoryEdge, edgeThreshold])
+
+  useEffect(() => {
+    chartTypeRef.current = chartType
+  }, [chartType])
+
+  function reset(next: Candle[] = [], opts: { fitContent?: boolean } = {}): void {
+    const series = seriesRef.current
+    const chart = chartRef.current
+    if (!series || !chart) return
+
+    const data = next ?? []
+    const previous = rangeCandlesRef.current
+    const previousRange = chart.timeScale().getVisibleLogicalRange()
+    const gen = ++viewportGenRef.current
+    const type = chartTypeRef.current
+
+    if (type === 'heikinashi') {
+      const ha = toHeikinAshi(data)
+      haLastRef.current = ha.length > 0 ? ha[ha.length - 1] : null
+      haPrevRef.current = ha.length > 1 ? ha[ha.length - 2] : null
+    } else {
+      haLastRef.current = null
+      haPrevRef.current = null
+    }
+
+    series.setData(buildSeriesData(type, data) as never)
+    // A new series means a new history edge: allow one more edge callback.
+    rangeCandlesRef.current = data
+    lastSeriesTimeRef.current = data.length > 0 ? data[data.length - 1].time : null
+    reportedEdgeKeyRef.current = null
+
+    if (opts.fitContent !== false && data.length) {
+      const count = data.length
+      const apply = (): void => {
+        if (viewportGenRef.current !== gen) return
+        if (chartRef.current !== chart || seriesRef.current !== series) return
+        // Re-enable autoscaling after symbol/price-range changes (e.g. BNB → XAU).
+        const autoScale = chartStores.chartSettings.getState().priceScale.autoScale
+        series.priceScale().applyOptions({ autoScale })
+        chart.priceScale('right').applyOptions({ autoScale })
+        focusLatestCandle(chart, count)
+      }
+      // Apply before paint. A deferred-only focus leaves the previous logical
+      // range in place, which on a long series is the start of the data.
+      apply()
+      requestAnimationFrame(apply)
+      return
+    }
+
+    const shift = prependedBarShift(previous, data)
+    if (shift > 0 && previousRange) {
+      chart.timeScale().setVisibleLogicalRange({
+        from: Number(previousRange.from) + shift,
+        to: Number(previousRange.to) + shift
+      })
+    }
+  }
+
+  function append(candle: Candle): boolean {
+    const series = seriesRef.current
+    if (!series || !candle) return false
+    const lastTime = lastSeriesTimeRef.current
+    if (lastTime != null && candle.time < lastTime) return false
+
+    const type = chartTypeRef.current
+    let point: unknown
+
+    if (type === 'heikinashi') {
+      const lastHa = haLastRef.current
+      const prev = lastHa && lastHa.time === candle.time ? haPrevRef.current : lastHa
+      if (lastHa && lastHa.time !== candle.time) {
+        haPrevRef.current = lastHa
+      }
+      const ha = buildHeikinAshiPoint(prev, candle)
+      haLastRef.current = ha
+      point = { time: ha.time as Time, open: ha.open, high: ha.high, low: ha.low, close: ha.close }
+    } else if (type === 'line') {
+      point = { time: candle.time as Time, value: candle.close }
+    } else {
+      point = {
+        time: candle.time as Time,
+        open: candle.open,
+        high: candle.high,
+        low: candle.low,
+        close: candle.close
+      }
+    }
+
+    series.update(point as never)
+    lastSeriesTimeRef.current = candle.time
+    return true
+  }
+
+  function ensureLineSeries(
+    chart: IChartApi,
+    key: string,
+    style: StudyStyle,
+    paneIndex: number,
+    scale: StudyScale | undefined
+  ): ISeriesApi<'Line'> {
+    const map = overlaySeriesRef.current
+    const options = {
+      color: style.color,
+      lineWidth: toLineWidth(style.lineWidth),
+      lineStyle: style.lineStyle as LineStyle,
+      visible: style.visible !== false,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: false,
+      priceFormat: scale
+        ? { type: 'price' as const, precision: 2, minMove: 0.01 }
+        : toChartPriceFormat(pricePrecisionRef.current),
+      autoscaleInfoProvider: scale
+        ? () => ({
+            priceRange: { minValue: scale.min, maxValue: scale.max }
+          })
+        : (original: () => { priceRange: { minValue: number; maxValue: number } } | null) => original()
+    }
+    let series = map.get(key)
+    if (!series) {
+      series = chart.addSeries(LineSeries, options, paneIndex)
+      map.set(key, series)
+    } else {
+      series.applyOptions(options)
+      if (series.getPane().paneIndex() !== paneIndex) series.moveToPane(paneIndex)
+    }
+    return series
+  }
+
+  function applyLineData(
+    series: ISeriesApi<'Line'>,
+    key: string,
+    data: { time: number; value: number }[]
+  ): void {
+    const cursors = overlayCursorRef.current
+    const previous = cursors.get(key) ?? null
+    const last = data[data.length - 1]
+    if (previous && last && lineOverlayCanPatch(previous, data)) {
+      try {
+        series.update({ time: last.time as Time, value: last.value })
+        const next = lineOverlayCursor(data)
+        if (next) cursors.set(key, next)
+        return
+      } catch {
+        // A replaced window falls through to a full set.
+      }
+    }
+
+    series.setData(data as never)
+    const next = lineOverlayCursor(data)
+    if (next) cursors.set(key, next)
+    else cursors.delete(key)
+  }
+
+  function syncBandFill(
+    key: string,
+    host: ISeriesApi<'Line'>,
+    fill: StudyFill,
+    from: { time: number; value: number }[],
+    to: { time: number; value: number }[]
+  ): void {
+    const fills = bandFillRef.current
+    let entry = fills.get(key)
+    if (entry && entry.host !== host) {
+      entry.host.detachPrimitive(entry.primitive)
+      fills.delete(key)
+      entry = undefined
+    }
+    if (!entry) {
+      const primitive = new BandFillPrimitive()
+      host.attachPrimitive(primitive)
+      entry = { host, primitive }
+      fills.set(key, entry)
+    }
+    entry.primitive.setBars(alignBandBars(from, to, fill.color, fill.segments), fill.visible !== false)
+  }
+
+  function sizeOscillatorPane(chart: IChartApi, series: ISeriesApi<SeriesType>, id: string): void {
+    if (oscillatorSizedRef.current.has(id)) return
+    const pane = series.getPane()
+    if (pane.paneIndex() < 1) return
+    const pricePane = chart.panes()[0]
+    const chartHeight = containerRef.current?.clientHeight ?? 0
+    if (!pricePane || chartHeight < OSCILLATOR_PANE_HEIGHT + 160) return
+    const contentHeight = chartHeight - 32
+    pane.setStretchFactor(
+      (OSCILLATOR_PANE_HEIGHT * pricePane.getStretchFactor()) / (contentHeight - OSCILLATOR_PANE_HEIGHT)
+    )
+    oscillatorSizedRef.current.add(id)
+  }
+
+  function histogramColor(role: StudyPointRole | undefined, palette: typeof HISTOGRAM_PALETTE): string {
+    if (role === 'fallAbove') return palette.fallAbove
+    if (role === 'growBelow') return palette.growBelow
+    if (role === 'fallBelow') return palette.fallBelow
+    return palette.growAbove
+  }
+
+  function ensureHistogramSeries(
+    chart: IChartApi,
+    key: string,
+    paneIndex: number,
+    scale: StudyScale | undefined,
+    visible: boolean
+  ): ISeriesApi<'Histogram'> {
+    const options = {
+      priceLineVisible: false,
+      lastValueVisible: false,
+      visible,
+      base: 0,
+      priceFormat: scale
+        ? { type: 'price' as const, precision: 2, minMove: 0.01 }
+        : toChartPriceFormat(pricePrecisionRef.current)
+    }
+    const map = histogramSeriesRef.current
+    let series = map.get(key)
+    if (!series) {
+      series = chart.addSeries(HistogramSeries, options, paneIndex)
+      map.set(key, series)
+    } else {
+      series.applyOptions(options)
+      if (series.getPane().paneIndex() !== paneIndex) series.moveToPane(paneIndex)
+    }
+    return series
+  }
+
+  function applyHistogramData(
+    series: ISeriesApi<'Histogram'>,
+    key: string,
+    data: StudyPoint[],
+    palette: typeof HISTOGRAM_PALETTE
+  ): void {
+    const rows = data.map((point) => ({
+      time: point.time as Time,
+      value: point.value,
+      color: histogramColor(point.role, palette)
+    }))
+    const cursors = overlayCursorRef.current
+    const previous = cursors.get(key) ?? null
+    const last = rows[rows.length - 1]
+    if (previous && last && lineOverlayCanPatch(previous, data)) {
+      try {
+        series.update(last)
+        const next = lineOverlayCursor(data)
+        if (next) cursors.set(key, next)
+        return
+      } catch {
+        // A replaced window falls through to a full set.
+      }
+    }
+    series.setData(rows)
+    const next = lineOverlayCursor(data)
+    if (next) cursors.set(key, next)
+    else cursors.delete(key)
+  }
+
+  function applyGappedLine(
+    series: ISeriesApi<'Line'>,
+    data: StudyPoint[],
+    role: 'up' | 'down'
+  ): void {
+    series.setData(
+      data.map((point) =>
+        point.role === role
+          ? { time: point.time as Time, value: point.value }
+          : { time: point.time as Time }
+      ) as never
+    )
+  }
+
+  function syncDots(
+    key: string,
+    host: ISeriesApi<'Line'>,
+    data: StudyPoint[],
+    color: string,
+    visible: boolean
+  ): void {
+    const dots = dotPlotRef.current
+    let entry = dots.get(key)
+    if (entry && entry.host !== host) {
+      entry.host.detachPrimitive(entry.primitive)
+      dots.delete(key)
+      entry = undefined
+    }
+    if (!entry) {
+      const primitive = new DotPlotPrimitive()
+      host.attachPrimitive(primitive)
+      entry = { host, primitive }
+      dots.set(key, entry)
+    }
+    entry.primitive.setDots(data, color, visible)
+  }
+
+  function syncLevels(key: string, host: ISeriesApi<'Line'>, levels: StudyLevel[]): void {
+    const signature = levels
+      .map((level) =>
+        [
+          level.id,
+          level.value,
+          level.visible === false || level.style.visible === false ? 0 : 1,
+          level.style.color,
+          level.style.lineWidth,
+          level.style.lineStyle
+        ].join(':')
+      )
+      .join('|')
+    const existing = levelLineRef.current.get(key)
+    if (existing && existing.host === host && existing.signature === signature) return
+    if (existing) {
+      for (const line of existing.lines) existing.host.removePriceLine(line)
+    }
+    const lines = levels
+      .filter((level) => level.visible !== false && level.style.visible !== false)
+      .map((level) =>
+        host.createPriceLine({
+          price: level.value,
+          color: level.style.color,
+          lineWidth: toLineWidth(level.style.lineWidth),
+          lineStyle: level.style.lineStyle as LineStyle,
+          axisLabelVisible: true
+        })
+      )
+    levelLineRef.current.set(key, { host, signature, lines })
+  }
+
+  function syncOverlays(nextOverlays: ChartOverlay[] | null | undefined): void {
+    const chart = chartRef.current
+    if (!chart) return
+
+    const list = Array.isArray(nextOverlays) ? nextOverlays : []
+    const wantedSeries = new Set<string>()
+    const wantedFills = new Set<string>()
+    const wantedLevels = new Set<string>()
+    const fixedScale = new Set<string>()
+    const wantedDots = new Set<string>()
+    const wantedHistograms = new Set<string>()
+    const lines: Array<{
+      key: string
+      data: { time: number; value: number }[]
+      style: StudyStyle
+      paneIndex: number
+      scale?: StudyScale
+      oscillatorId?: string
+      gapRole?: 'up' | 'down'
+      gapSource?: StudyPoint[]
+    }> = []
+    const histograms: Array<{
+      key: string
+      data: StudyPoint[]
+      palette: typeof HISTOGRAM_PALETTE
+      paneIndex: number
+      scale?: StudyScale
+      oscillatorId?: string
+      visible: boolean
+    }> = []
+    const dots: Array<{
+      key: string
+      data: StudyPoint[]
+      color: string
+      visible: boolean
+    }> = []
+    const fills: Array<{
+      key: string
+      hostKey: string
+      fill: StudyFill
+      from: { time: number; value: number }[]
+      to: { time: number; value: number }[]
+    }> = []
+    const levels: Array<{ key: string; hostKey: string; levels: StudyLevel[] }> = []
+    const liveOscillators = new Set<string>()
+    let oscillatorPane = 0
+
+    for (const overlay of list) {
+      if (overlay.type === 'line') {
+        wantedSeries.add(overlay.id)
+        lines.push({
+          key: overlay.id,
+          data: overlay.data ?? [],
+          paneIndex: 0,
+          style: {
+            color: overlay.color || '#38bdf8',
+            lineWidth: 2,
+            lineStyle: LineStyle.Solid
+          }
+        })
+        continue
+      }
+      if (overlay.type !== 'study') continue
+      if (overlay.pane === 'oscillator') liveOscillators.add(overlay.id)
+      const paneIndex = overlay.pane === 'oscillator' ? (oscillatorPane += 1) : 0
+      const plots = new Map<string, { kind: string; data: { time: number; value: number }[]; style: StudyStyle }>()
+      let hostKey = ''
+      for (const plot of overlay.plots) {
+        const merged = mergedPlotStyle(indicatorStyles, overlay.id, plot)
+        const key = `${overlay.id}:${plot.id}`
+        const oscillatorId = overlay.pane === 'oscillator' ? overlay.id : undefined
+        if (plot.kind === 'histogram') {
+          wantedHistograms.add(key)
+          if (overlay.scale) fixedScale.add(key)
+          histograms.push({
+            key,
+            data: plot.data,
+            palette: merged.palette ?? HISTOGRAM_PALETTE,
+            paneIndex,
+            scale: overlay.scale,
+            oscillatorId,
+            visible: merged.style.visible !== false
+          })
+          continue
+        }
+        if (plot.kind === 'dots') {
+          wantedSeries.add(key)
+          wantedDots.add(key)
+          if (overlay.scale) fixedScale.add(key)
+          lines.push({
+            key,
+            data: plot.data,
+            style: {
+              ...merged.style,
+              color: 'rgba(0, 0, 0, 0)',
+              visible: merged.style.visible !== false
+            },
+            paneIndex,
+            scale: overlay.scale,
+            oscillatorId
+          })
+          dots.push({
+            key,
+            data: plot.data,
+            color: merged.style.color,
+            visible: merged.style.visible !== false
+          })
+          continue
+        }
+        if (plot.kind !== 'line') continue
+        const trend = plot.data.some((point) => point.role === 'up' || point.role === 'down')
+        if (trend) {
+          const upKey = `${key}:up`
+          const downKey = `${key}:down`
+          wantedSeries.add(upKey)
+          wantedSeries.add(downKey)
+          if (!hostKey) hostKey = upKey
+          const shared = {
+            paneIndex,
+            scale: overlay.scale,
+            oscillatorId,
+            gapSource: plot.data
+          }
+          lines.push({
+            key: upKey,
+            data: [],
+            style: merged.style,
+            gapRole: 'up',
+            ...shared
+          })
+          lines.push({
+            key: downKey,
+            data: [],
+            style: { ...merged.style, color: merged.downColor ?? merged.style.color },
+            gapRole: 'down',
+            ...shared
+          })
+          continue
+        }
+        wantedSeries.add(key)
+        if (overlay.scale) fixedScale.add(key)
+        if (
+          !hostKey ||
+          (plots.get(hostKey)?.style.visible === false && merged.style.visible !== false)
+        ) {
+          hostKey = key
+        }
+        lines.push({
+          key,
+          data: plot.data,
+          style: merged.style,
+          paneIndex,
+          scale: overlay.scale,
+          oscillatorId
+        })
+        plots.set(key, { kind: plot.kind, data: plot.data, style: merged.style })
+        plots.set(plot.id, { kind: plot.kind, data: plot.data, style: merged.style })
+      }
+      for (const fill of overlay.fills) {
+        const merged = mergedFillStyle(indicatorStyles, overlay.id, fill)
+        if (merged.visible === false) continue
+        const from = plots.get(fill.from)
+        const to = plots.get(fill.to)
+        if (!from || !to || from.kind !== 'line' || to.kind !== 'line') continue
+        const key = `${overlay.id}:${fill.id}`
+        wantedFills.add(key)
+        fills.push({
+          key,
+          hostKey: `${overlay.id}:${fill.from}`,
+          fill: merged,
+          from: from.data,
+          to: to.data
+        })
+      }
+      if (hostKey && overlay.levels.length) {
+        wantedLevels.add(overlay.id)
+        levels.push({
+          key: overlay.id,
+          hostKey,
+          levels: overlay.levels.map((level) => mergedLevelStyle(indicatorStyles, overlay.id, level))
+        })
+      }
+    }
+
+    fixedScaleKeysRef.current = fixedScale
+
+    const fillMap = bandFillRef.current
+    for (const [key, entry] of fillMap.entries()) {
+      if (wantedFills.has(key)) continue
+      entry.host.detachPrimitive(entry.primitive)
+      fillMap.delete(key)
+    }
+
+    const levelMap = levelLineRef.current
+    for (const [key, entry] of levelMap.entries()) {
+      if (wantedLevels.has(key)) continue
+      for (const line of entry.lines) entry.host.removePriceLine(line)
+      levelMap.delete(key)
+    }
+
+    const map = overlaySeriesRef.current
+    const cursors = overlayCursorRef.current
+    const dotMap = dotPlotRef.current
+    for (const [key, entry] of dotMap.entries()) {
+      if (wantedDots.has(key)) continue
+      entry.host.detachPrimitive(entry.primitive)
+      dotMap.delete(key)
+    }
+    for (const [key, series] of map.entries()) {
+      if (wantedSeries.has(key)) continue
+      chart.removeSeries(series)
+      map.delete(key)
+      cursors.delete(key)
+    }
+    const histogramMap = histogramSeriesRef.current
+    for (const [key, series] of histogramMap.entries()) {
+      if (wantedHistograms.has(key)) continue
+      chart.removeSeries(series)
+      histogramMap.delete(key)
+      cursors.delete(key)
+    }
+
+    for (const id of oscillatorSizedRef.current) {
+      if (!liveOscillators.has(id)) oscillatorSizedRef.current.delete(id)
+    }
+
+    for (const line of lines) {
+      const series = ensureLineSeries(chart, line.key, line.style, line.paneIndex, line.scale)
+      if (line.gapRole && line.gapSource) applyGappedLine(series, line.gapSource, line.gapRole)
+      else applyLineData(series, line.key, line.data)
+      if (line.oscillatorId) sizeOscillatorPane(chart, series, line.oscillatorId)
+    }
+
+    for (const histogram of histograms) {
+      const series = ensureHistogramSeries(
+        chart,
+        histogram.key,
+        histogram.paneIndex,
+        histogram.scale,
+        histogram.visible
+      )
+      applyHistogramData(series, histogram.key, histogram.data, histogram.palette)
+      if (histogram.oscillatorId) sizeOscillatorPane(chart, series, histogram.oscillatorId)
+    }
+
+    for (const dot of dots) {
+      const host = map.get(dot.key)
+      if (!host) continue
+      syncDots(dot.key, host, dot.data, dot.color, dot.visible)
+    }
+
+    for (const fill of fills) {
+      const host = map.get(fill.hostKey)
+      if (!host) continue
+      syncBandFill(fill.key, host, fill.fill, fill.from, fill.to)
+    }
+
+    for (const level of levels) {
+      const host = map.get(level.hostKey)
+      if (!host) continue
+      syncLevels(level.key, host, level.levels)
+    }
+  }
+
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return undefined
+
+    const settings = chartStores.chartSettings.getState()
+    const chart = createChart(container, {
+      width: container.clientWidth,
+      height: Math.max(container.clientHeight, 1),
+      ...chartThemeOptions(palette),
+      rightPriceScale: {
+        borderColor: palette.scaleBorder,
+        mode: settings.priceScale.mode,
+        invertScale: settings.priceScale.invertScale,
+        autoScale: settings.priceScale.autoScale
+      },
+      crosshair: {
+        mode: settings.crosshair.mode,
+        vertLine: {
+          color: palette.crosshairColor,
+          style: settings.crosshair.lineStyle,
+          width: settings.crosshair.lineWidth,
+          visible: settings.crosshair.visible,
+          labelVisible: settings.crosshair.labelVisible
+        },
+        horzLine: {
+          color: palette.crosshairColor,
+          style: settings.crosshair.lineStyle,
+          width: settings.crosshair.lineWidth,
+          visible: settings.crosshair.visible,
+          labelVisible: settings.crosshair.labelVisible
+        }
+      },
+      timeScale: {
+        borderColor: palette.scaleBorder,
+        timeVisible: settings.timeScale.timeVisible,
+        secondsVisible: settings.timeScale.secondsVisible
+      },
+      localization: chartLocalization(settings.timezone, settings.timeScale.secondsVisible)
+    })
+
+    const series = addSeries(chart, chartType, pricePrecisionRef.current, palette)
+    seriesTypeRef.current = chartType
+
+    markersRef.current = createSeriesMarkers(series, [])
+    watermarkRef.current = createTextWatermark(chart.panes()[0], {
+      horzAlign: 'center',
+      vertAlign: 'center',
+      lines: [
+        {
+          text: '',
+          color: palette.watermark,
+          fontSize: 72,
+          fontFamily: UI_FONT_STACK,
+          fontStyle: '600'
+        }
+      ]
+    })
+    const imageWatermark = new ImageWatermarkPrimitive()
+    chart.panes()[0].attachPrimitive(imageWatermark)
+    imageWatermarkRef.current = imageWatermark
+
+    chartRef.current = chart
+    seriesRef.current = series
+    setChartReady({ chart, series })
+    onChartReadyRef.current?.(chart)
+
+    function getPriceScaleCell(): HTMLElement | null {
+      const paneEl = chart.panes()[0]?.getHTMLElement()
+      const cell = paneEl?.lastElementChild
+      return cell instanceof HTMLElement ? cell : null
+    }
+
+    function reportPriceScaleWidth(): void {
+      const cell = getPriceScaleCell()
+      const width = cell ? cell.offsetWidth : 0
+      if (width === priceScaleWidthRef.current) return
+      priceScaleWidthRef.current = width
+      onPriceScaleWidthChangeRef.current?.(width)
+    }
+
+    function attachPriceScaleObserver(): void {
+      const cell = getPriceScaleCell()
+      if (!cell) return
+      if (priceScaleCellRef.current === cell) return
+      priceScaleObserverRef.current?.disconnect()
+      const observer = new ResizeObserver(() => reportPriceScaleWidth())
+      observer.observe(cell)
+      priceScaleObserverRef.current = observer
+      priceScaleCellRef.current = cell
+      reportPriceScaleWidth()
+    }
+
+    attachPriceScaleObserver()
+
+    // Range-based loading hook: LWC reports the visible logical range on every
+    // pan, zoom, resize, and data swap. We translate it into UTC bounds plus
+    // edge flags so callers can page data in instead of holding a whole series.
+    const handleVisibleLogicalRangeChange = (range: LogicalRange | null): void => {
+      const candles = rangeCandlesRef.current
+      const info = describeVisibleRange(
+        range,
+        candles,
+        rangeIntervalRef.current,
+        edgeThresholdRef.current
+      )
+      if (info?.fromTime != null && info.toTime != null) {
+        onViewportChangeRef.current?.(info.fromTime, info.toTime)
+        if (emitter.has('visibleRangeChange')) {
+          emitter.emit('visibleRangeChange', {
+            from: info.fromTime,
+            to: info.toTime,
+            source: eventSource.current()
+          })
+        }
+      }
+
+      const edgeKey = historyEdgeKey(info, candles)
+      if (!edgeKey) {
+        // Scrolled away from the oldest candle — re-arm the edge callback.
+        if (info && !info.atStart) reportedEdgeKeyRef.current = null
+        return
+      }
+      if (edgeKey === reportedEdgeKeyRef.current) return
+      reportedEdgeKeyRef.current = edgeKey
+      if (info) onReachHistoryEdgeRef.current?.(info)
+    }
+
+    chart.timeScale().subscribeVisibleLogicalRangeChange(handleVisibleLogicalRangeChange)
+
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0]
+      if (!entry) return
+      const { width, height } = entry.contentRect
+      if (width > 0 && height > 0) {
+        chart.applyOptions({ width, height })
+      }
+      attachPriceScaleObserver()
+    })
+
+    observer.observe(container)
+
+    return () => {
+      observer.disconnect()
+      chart.timeScale().unsubscribeVisibleLogicalRangeChange(handleVisibleLogicalRangeChange)
+      priceScaleObserverRef.current?.disconnect()
+      priceScaleObserverRef.current = null
+      priceScaleCellRef.current = null
+      overlaySeriesRef.current.clear()
+      overlayCursorRef.current.clear()
+      bandFillRef.current.clear()
+      levelLineRef.current.clear()
+      oscillatorSizedRef.current.clear()
+      fixedScaleKeysRef.current.clear()
+      histogramSeriesRef.current.clear()
+      dotPlotRef.current.clear()
+      markersRef.current = null
+      watermarkRef.current = null
+      imageWatermarkRef.current = null
+      setChartReady(null)
+      chart.remove()
+      onChartReadyRef.current?.(null)
+      chartRef.current = null
+      seriesRef.current = null
+    }
+  }, [])
+
+  // Swap the series in place when the chart type changes so the crosshair,
+  // price scale, markers, and drawing overlay all keep working.
+  useEffect(() => {
+    const chart = chartRef.current
+    const previous = seriesRef.current
+    if (!chart) return
+    if (seriesTypeRef.current === chartType) return
+
+    const data = candles
+
+    const series = addSeries(chart, chartType, pricePrecisionRef.current, palette)
+    seriesTypeRef.current = chartType
+    seriesRef.current = series
+
+    if (chartType === 'heikinashi') {
+      const ha = toHeikinAshi(data)
+      haLastRef.current = ha.length > 0 ? ha[ha.length - 1] : null
+      haPrevRef.current = ha.length > 1 ? ha[ha.length - 2] : null
+    } else {
+      haLastRef.current = null
+      haPrevRef.current = null
+    }
+
+    series.setData(buildSeriesData(chartType, data) as never)
+    rangeCandlesRef.current = data
+    reportedEdgeKeyRef.current = null
+
+    markersRef.current = createSeriesMarkers(series, [])
+    applyTradeMarkers()
+
+    if (previous) {
+      chart.removeSeries(previous)
+    }
+
+    setChartReady({ chart, series })
+
+    if (data.length) {
+      requestAnimationFrame(() => {
+        if (chartRef.current !== chart || seriesRef.current !== series) return
+        const autoScale = chartStores.chartSettings.getState().priceScale.autoScale
+        series.priceScale().applyOptions({ autoScale })
+        chart.priceScale('right').applyOptions({ autoScale })
+        focusLatestCandle(chart, data.length)
+      })
+    }
+  }, [chartType])
+
+  // Keep the text watermark in sync with the selected symbol and theme.
+  useEffect(() => {
+    const watermark = watermarkRef.current
+    if (!watermark) return
+    watermark.applyOptions({
+      lines: [
+        {
+          text: symbol || '',
+          color: palette.watermark,
+          fontSize: 72,
+          fontFamily: UI_FONT_STACK,
+          fontStyle: '600'
+        }
+      ]
+    })
+  }, [symbol, palette.watermark])
+
+  useEffect(() => {
+    imageWatermarkRef.current?.setImage(watermarkUrl ?? null)
+  }, [watermarkUrl, chartReady])
+
+  // Apply theme + chart settings to the chart, scales, and crosshair.
+  useEffect(() => {
+    const chart = chartRef.current
+    if (!chart) return
+    const settings = chartStores.chartSettings.getState()
+    chart.applyOptions({
+      ...chartThemeOptions(palette),
+      rightPriceScale: {
+        borderColor: palette.scaleBorder,
+        mode: settings.priceScale.mode,
+        invertScale: settings.priceScale.invertScale,
+        autoScale: settings.priceScale.autoScale
+      },
+      timeScale: {
+        borderColor: palette.scaleBorder,
+        timeVisible: settings.timeScale.timeVisible,
+        secondsVisible: settings.timeScale.secondsVisible
+      },
+      localization: chartLocalization(settings.timezone, settings.timeScale.secondsVisible),
+      crosshair: {
+        mode: settings.crosshair.mode,
+        vertLine: {
+          color: palette.crosshairColor,
+          style: settings.crosshair.lineStyle,
+          width: settings.crosshair.lineWidth,
+          visible: settings.crosshair.visible,
+          labelVisible: settings.crosshair.labelVisible
+        },
+        horzLine: {
+          color: palette.crosshairColor,
+          style: settings.crosshair.lineStyle,
+          width: settings.crosshair.lineWidth,
+          visible: settings.crosshair.visible,
+          labelVisible: settings.crosshair.labelVisible
+        }
+      }
+    })
+  }, [theme, chartSettings, palette, chartStores])
+
+  // Keep the main series colors in sync with the chart settings.
+  useEffect(() => {
+    const series = seriesRef.current
+    if (!series) return
+    series.applyOptions({
+      upColor: palette.upColor,
+      downColor: palette.downColor,
+      borderUpColor: palette.borderUpColor,
+      borderDownColor: palette.borderDownColor,
+      wickUpColor: palette.wickUpColor,
+      wickDownColor: palette.wickDownColor,
+      color: palette.lineColor
+    } as never)
+  }, [palette])
+
+  useEffect(() => {
+    const format = toChartPriceFormat(pricePrecision)
+    seriesRef.current?.applyOptions({ priceFormat: format })
+    for (const [key, overlay] of overlaySeriesRef.current) {
+      if (fixedScaleKeysRef.current.has(key)) continue
+      overlay.applyOptions({ priceFormat: format })
+    }
+    for (const [key, overlay] of histogramSeriesRef.current) {
+      if (fixedScaleKeysRef.current.has(key)) continue
+      overlay.applyOptions({ priceFormat: format })
+    }
+  }, [pricePrecision])
+
+  // `syncOn: 'revision'` drops data and tick from the deps so only an explicit
+  // revision (or symbol) change re-applies the series.
+  const dataKey = syncOn === 'data' ? candles : null
+  const tickKey = syncOn === 'data' ? currentCandle : null
+  useEffect(() => {
+    if (sync?.kind === 'append' && currentCandle) {
+      if (!append(currentCandle)) reset(candles, { fitContent: false })
+      return
+    }
+    reset(candles, { fitContent: sync?.fitContent !== false })
+  }, [syncOn, dataKey, tickKey, symbol, sync?.kind, sync?.revision])
+
+  useEffect(() => {
+    syncOverlays(overlays)
+  }, [overlays, indicatorStyles])
+
+  // Keep the visible-range handler reading the series currently on the chart.
+  useEffect(() => {
+    rangeCandlesRef.current = candles
+  }, [candles])
+
+  useEffect(() => {
+    rangeIntervalRef.current = TIMEFRAMES[timeframe]?.seconds ?? 60
+  }, [timeframe])
+
+  // Scroll a requested UTC time into view. Declared after the effects that keep
+  // the range refs current so a focus arriving with new data uses that series.
+  useEffect(() => {
+    const chart = chartRef.current
+    if (!chart || !focus) return undefined
+
+    const bars = rangeCandlesRef.current
+    const interval = rangeIntervalRef.current
+    const saved =
+      focus.from != null && focus.to != null
+        ? logicalRangeForVisibleTimes(focus.from, focus.to, bars, interval)
+        : null
+    const range = saved ?? focusRangeForTime(focus.time, bars, interval, currentFocusBars(chart))
+    if (!range) return undefined
+
+    const gen = ++viewportGenRef.current
+    const apply = (): void => {
+      if (viewportGenRef.current !== gen) return
+      if (chartRef.current !== chart) return
+      chart.timeScale().setVisibleLogicalRange(range)
+    }
+    // The series reset above also focuses on this commit. Run after it, then
+    // again on the next frame so layout has a width.
+    apply()
+    const frame = requestAnimationFrame(apply)
+    return () => cancelAnimationFrame(frame)
+  }, [focus?.revision])
+
+  function applyTradeMarkers(): void {
+    const markersApi = markersRef.current
+    if (!markersApi) return
+    const knownTimes = new Set(candles.map((c) => c.time))
+    const sorted = markers
+      .filter((m) => knownTimes.has(m.time))
+      .sort((a, b) => a.time - b.time) as SeriesMarker<Time>[]
+    markersApi.setMarkers(sorted)
+  }
+
+  useEffect(() => {
+    applyTradeMarkers()
+  }, [markers, candles])
+
+  const empty = candles.length === 0
+  const smcOverlay = overlays.find((item) => item.type === 'smc')
+  const smcScene = smcOverlay?.type === 'smc' ? smcOverlay.scene : null
+
+  return (
+    <div style={FILL}>
+      <div ref={containerRef} style={FILL} />
+      {chartReady && (
+        <>
+          {(showOhlcLegend || legend != null) && (
+            <div style={LEGEND_STYLE}>
+              {showOhlcLegend && (
+                <OhlcLegend
+                  chart={chartReady.chart}
+                  series={chartReady.series}
+                  candles={candles}
+                  pricePrecision={pricePrecision}
+                  theme={theme}
+                />
+              )}
+              {legend}
+            </div>
+          )}
+          {smcScene && (
+            <SmcOverlay
+              chart={chartReady.chart}
+              series={chartReady.series}
+              paneTimeframe={timeframe}
+              paneCandles={candles}
+              scene={smcScene}
+            />
+          )}
+          <ChartLayers
+            chart={chartReady.chart}
+            series={chartReady.series}
+            theme={theme}
+            timeframe={timeframe}
+            candles={candles}
+            currentCandle={currentCandle}
+            pricePrecision={pricePrecision}
+          >
+            {children}
+          </ChartLayers>
+        </>
+      )}
+      {empty && (
+        <div style={{ ...EMPTY_STYLE, background: EMPTY_BACKGROUND[theme] }}>
+          {emptyMessage}
+        </div>
+      )}
+      {license && !license.ok && <LicenseOverlay result={license} />}
+    </div>
+  )
+}

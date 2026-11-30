@@ -1,0 +1,98 @@
+# Tag vX.Y.Z (or vX.Y.Z-beta.N) to release:
+#   1. typecheck, lint, test, build; refuse mismatched versions, missing changelog, or source maps
+#   2. publish @easy-candle/easychart-core and @easy-candle/easychart-react to GitHub Packages (prereleases under the `beta` dist-tag)
+#   3. upload easychart.min.js to R2: /X.Y.Z/ (immutable) and, for stable releases, /vX/ (moving)
+#
+# Secrets: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET.
+# GitHub Packages uses the built-in GITHUB_TOKEN; the @easy-candle scope matches the repo owner (easy-candle/easychart).
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: yarn
+          registry-url: https://npm.pkg.github.com
+          scope: '@easy-candle'
+
+      - name: Install
+        run: yarn install --frozen-lockfile
+
+      - name: Version and changelog
+        run: node scripts/check-release.mjs "$TAG"
+
+      - name: Typecheck
+        run: yarn typecheck
+
+      - name: Lint
+        run: yarn lint
+
+      - name: Test
+        run: yarn test
+
+      - name: Build
+        run: yarn build
+
+      - name: No source maps, bundle present
+        run: node scripts/check-release.mjs "$TAG" --built
+
+      - name: Release channel
+        id: channel
+        run: |
+          VERSION="${TAG#v}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "major=${VERSION%%.*}" >> "$GITHUB_OUTPUT"
+          if [[ "$VERSION" == *-* ]]; then echo "dist_tag=beta" >> "$GITHUB_OUTPUT"; else echo "dist_tag=latest" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Publish to GitHub Packages
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DIST_TAG: ${{ steps.channel.outputs.dist_tag }}
+        run: |
+          for pkg in core react; do
+            (cd "packages/$pkg" && yarn publish --non-interactive --tag "$DIST_TAG")
+          done
+
+      - name: Upload bundle to R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          BUCKET: ${{ secrets.R2_BUCKET }}
+          VERSION: ${{ steps.channel.outputs.version }}
+          MAJOR: ${{ steps.channel.outputs.major }}
+          DIST_TAG: ${{ steps.channel.outputs.dist_tag }}
+        run: |
+          FILE=packages/standalone/dist/easychart.min.js
+          TYPE="application/javascript; charset=utf-8"
+          if aws s3api head-object --endpoint-url "$ENDPOINT" --bucket "$BUCKET" --key "$VERSION/easychart.min.js" >/dev/null 2>&1; then
+            echo "$VERSION/easychart.min.js already exists; versioned files are immutable." >&2
+            exit 1
+          fi
+          aws s3 cp "$FILE" "s3://$BUCKET/$VERSION/easychart.min.js" --endpoint-url "$ENDPOINT" \
+            --content-type "$TYPE" --cache-control "public, max-age=31536000, immutable"
+          if [[ "$DIST_TAG" == "latest" ]]; then
+            aws s3 cp "$FILE" "s3://$BUCKET/v$MAJOR/easychart.min.js" --endpoint-url "$ENDPOINT" \
+              --content-type "$TYPE" --cache-control "public, max-age=300"
+          fi

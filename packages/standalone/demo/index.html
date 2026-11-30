@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <title>EasyChart standalone demo</title>
+  <style>
+    html,
+    body {
+      margin: 0;
+      height: 100%;
+      background: #09090b;
+      color: #e4e4e7;
+      font: 12px system-ui, sans-serif;
+    }
+
+    #bar {
+      padding: 8px;
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    #bar button {
+      background: #27272a;
+      color: #e4e4e7;
+      border: 1px solid #3f3f46;
+      border-radius: 4px;
+      padding: 3px 8px;
+      cursor: pointer;
+    }
+
+    #chart {
+      height: calc(100% - 120px);
+    }
+
+    #out {
+      padding: 0 8px;
+      white-space: pre;
+      overflow: auto;
+      height: 60px;
+      font-family: monospace;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="bar"></div>
+  <div id="chart"></div>
+  <div id="out"></div>
+  <!-- Built by `yarn workspace @easy-candle/easychart-standalone build`; the CDN serves the same file. -->
+  <script src="/dist/easychart.min.js"></script>
+  <script>
+    function candles(count) {
+      var out = []
+      var close = 100
+      var start = Date.UTC(2026, 0, 5) / 1000
+      for (var i = 0; i < count; i++) {
+        var open = close
+        close = open + Math.sin(i / 9) * 0.8 + Math.cos(i / 4) * 0.5
+        out.push({ time: start + i * 3600, open: open, high: Math.max(open, close) + 0.6, low: Math.min(open, close) - 0.6, close: close })
+      }
+      return out
+    }
+
+    var data = candles(400)
+    var out = document.getElementById('out')
+    function log(line) { out.textContent = line + '\n' + out.textContent }
+
+    var chart = EasyChart.mount('#chart', { candles: data, symbol: 'DEMO', timeframe: '1h', pricePrecision: 2 })
+    log('EasyChart ' + EasyChart.version + ' mounted')
+    chart.on('drawingCreated', function (e) { log('drawingCreated [' + e.source + '] ' + e.drawing.type) })
+    chart.on('replayBar', function (e) { log('replayBar [' + e.source + '] #' + e.index) })
+
+    var theme = 'dark'
+    var actions = {
+      'add RSI': function () { chart.indicators.add('rsi') },
+      'add MA': function () { chart.indicators.add('ma') },
+      'trendline tool': function () { chart.setDrawTool('trendline') },
+      'select tool': function () { chart.setDrawTool('select') },
+      'add hline': function () { chart.drawings.add({ type: 'hline', price: data[data.length - 1].close }) },
+      'toggle theme': function () { theme = theme === 'dark' ? 'light' : 'dark'; chart.setOptions({ theme: theme }) },
+      'append bar': function () {
+        var last = data[data.length - 1]
+        data = data.concat([{ time: last.time + 3600, open: last.close, high: last.close + 1, low: last.close - 1, close: last.close + 0.5 }])
+        chart.setCandles(data)
+      },
+      'replay start': function () { chart.replay.start({ from: data[data.length - 100].time }) },
+      'replay play': function () { chart.replay.play({ speed: 2 }) },
+      'replay stop': function () { chart.replay.stop() },
+      'save → log': function () { log(JSON.stringify(chart.save())) },
+      'destroy': function () { chart.destroy() },
+      'remount': function () { chart = EasyChart.mount('#chart', { candles: data, symbol: 'DEMO', timeframe: '1h', pricePrecision: 2, theme: theme }) }
+    }
+    Object.keys(actions).forEach(function (label) {
+      var b = document.createElement('button')
+      b.textContent = label
+      b.onclick = actions[label]
+      document.getElementById('bar').appendChild(b)
+    })
+  </script>
+</body>
+
+</html>

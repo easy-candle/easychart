@@ -1,0 +1,1 @@
+export { themedWordmarkUrl } from './wordmark'

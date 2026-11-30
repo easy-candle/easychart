@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "include": ["src"],
+  "compilerOptions": {
+    "paths": {
+      "@easy-candle/easychart-core": ["../../packages/core/src/index.ts"],
+      "@easy-candle/easychart-core/*": ["../../packages/core/src/*"],
+      "@easy-candle/easychart-react": ["../../packages/react/src/index.ts"],
+      "@easy-candle/easychart-react/*": ["../../packages/react/src/*"]
+    }
+  }
+}
