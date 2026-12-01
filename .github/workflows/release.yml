@@ -68,7 +68,7 @@ jobs:
           DIST_TAG: ${{ steps.channel.outputs.dist_tag }}
         run: |
           for pkg in core react; do
-            (cd "packages/$pkg" && yarn publish --non-interactive --tag "$DIST_TAG")
+            (cd "packages/$pkg" && yarn publish --non-interactive --access public --tag "$DIST_TAG")
           done
 
       - name: Upload bundle to R2
