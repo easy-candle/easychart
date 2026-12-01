@@ -105,9 +105,6 @@ import SmcOverlay from './SmcOverlay'
 import { createEmitter, createSourceTracker, type ChartPointerEvent } from '../api/events'
 import { createEasyChartHandle, type EasyChartHandle } from '../api/handle'
 import { createReplayController } from '../replay/controller'
-import { LicenseOverlay } from '../license/LicenseOverlay'
-import { useLicense } from '../license/useLicense'
-
 const DEFAULT_VISIBLE_BARS = 50
 const OSCILLATOR_PANE_HEIGHT = 120
 
@@ -285,10 +282,6 @@ export type EasyChartProps = {
   focus?: EasyChartFocus | null
   /** Faint logo image drawn on the chart canvas, so snapshots include it. */
   watermarkUrl?: string | null
-  /** Signed EasyChart license. Not needed on localhost. */
-  licenseKey?: string
-  /** Matched against the license's `appIds` where there is no hostname (Electron `file://`). */
-  appId?: string
   emptyMessage?: ReactNode
   showOhlcLegend?: boolean
   /** Extra content under the OHLC legend (top-left). */
@@ -371,8 +364,6 @@ function EasyChartView({
   markers = EMPTY_MARKERS,
   focus = null,
   watermarkUrl,
-  licenseKey,
-  appId,
   emptyMessage = 'No candles to display.',
   showOhlcLegend = true,
   legend,
@@ -386,7 +377,6 @@ function EasyChartView({
 }: EasyChartProps) {
   const [emitter] = useState(createEmitter)
   const [eventSource] = useState(createSourceTracker)
-  const license = useLicense(licenseKey, appId)
   const [replay] = useState(() => createReplayController({ emitter, source: eventSource }))
   useEffect(() => () => replay.dispose(), [replay])
   useLayoutEffect(() => {
@@ -1537,7 +1527,6 @@ function EasyChartView({
           {emptyMessage}
         </div>
       )}
-      {license && !license.ok && <LicenseOverlay result={license} />}
     </div>
   )
 }

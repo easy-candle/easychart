@@ -10,7 +10,6 @@ import {
   type EasyChartHandle
 } from '@easy-candle/easychart-react'
 import type { DrawTool } from '@easy-candle/easychart-core/chart/drawingGeometry'
-import { verifyLicense } from '@easy-candle/easychart-core/license'
 import { sampleCandles } from './sampleCandles'
 
 const EVENT_TYPES: EasyChartEventType[] = [
@@ -80,8 +79,6 @@ export function App(): React.JSX.Element {
   const [layoutText, setLayoutText] = useState('')
   const [watermark, setWatermark] = useState(true)
   const [screenshot, setScreenshot] = useState<string | null>(null)
-  const [licenseKey, setLicenseKey] = useState('')
-  const [licenseHost, setLicenseHost] = useState('example.com')
 
   const lastBar = candles[candles.length - 1]
   const firstDrawingId = (): string | undefined => chartRef.current?.drawings.list()[0]?.drawing.id
@@ -259,34 +256,6 @@ export function App(): React.JSX.Element {
             {screenshot && <img src={screenshot} alt="Chart screenshot" style={{ width: '100%', marginTop: 4 }} />}
           </Section>
 
-          <Section title="License">
-            <div style={{ marginBottom: 4, opacity: 0.7 }}>
-              page host: {location.hostname} (localhost needs no key)
-            </div>
-            <textarea
-              value={licenseKey}
-              onChange={(event) => setLicenseKey(event.target.value)}
-              placeholder="ECL1.… (yarn license:sign)"
-              rows={3}
-              style={{ width: '100%', background: '#18181b', color: '#e4e4e7', fontSize: 11 }}
-            />
-            <input
-              value={licenseHost}
-              onChange={(event) => setLicenseHost(event.target.value)}
-              placeholder="hostname to check"
-              style={{ width: '100%', background: '#18181b', color: '#e4e4e7', fontSize: 11, marginBottom: 4 }}
-            />
-            <button
-              type="button"
-              style={button}
-              onClick={() => {
-                void verifyLicense(licenseKey, { hostname: licenseHost }).then(setResult)
-              }}
-            >
-              check key for hostname
-            </button>
-          </Section>
-
           <Section title="Result">
             <pre style={{ whiteSpace: 'pre-wrap', margin: 0, maxHeight: 220, overflow: 'auto', fontSize: 11 }}>
               {JSON.stringify(result, null, 2)}
@@ -321,7 +290,6 @@ export function App(): React.JSX.Element {
               theme={theme}
               pricePrecision={5}
               watermarkUrl={watermark ? themedWordmarkUrl(theme) : null}
-              licenseKey={licenseKey.trim() || undefined}
             >
               <DrawingLayer />
             </EasyChart>

@@ -14,9 +14,7 @@
     "build": "yarn workspace @easy-candle/easychart-core build && yarn workspace @easy-candle/easychart-react build && yarn workspace @easy-candle/easychart-standalone build",
     "release:version": "node scripts/release-version.mjs",
     "release:check": "node scripts/check-release.mjs",
-    "dev": "yarn workspace @easy-candle/easychart-playground dev",
-    "license:keygen": "node scripts/license-keygen.mjs",
-    "license:sign": "node scripts/license-sign.mjs"
+    "dev": "yarn workspace @easy-candle/easychart-playground dev"
   },
   "devDependencies": {
     "@types/node": "^22.19.1",

@@ -5,9 +5,15 @@ Versions follow [Semantic Versioning](https://semver.org): within a major versio
 
 ## [Unreleased]
 
+## [1.0.0]
+
+First public release, under the MIT license, published to npmjs.com.
+
+- Removed the license key check: the `licenseKey` and `appId` props, `verifyLicense`, and the unlicensed overlay. The chart works on any host without a key.
+
 ## [1.0.0-beta.1]
 
-First version, extracted from the Easy Candle desktop app. Published to GitHub Packages under the `easy-candle` org.
+First version, extracted from the Easy Candle desktop app. Published privately to GitHub Packages.
 
 - `@easy-candle/easychart-core`: candles, timeframes, price precision, indicators and studies, drawing geometry and values, SMC, timezones, palettes, replay engine, offline license check.
 - `@easy-candle/easychart-react`: `<EasyChart>` with per-instance stores and a storage adapter, `DrawingLayer`, layer coordinates, optional UI (`@easy-candle/easychart-react/ui`), and the ref API (indicators, drawings, coords, save/load, events, replay).

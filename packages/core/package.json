@@ -1,12 +1,30 @@
 {
   "name": "@easy-candle/easychart-core",
-  "version": "1.0.0-beta.1",
+  "version": "1.0.0",
   "description": "Framework-free chart math for EasyChart: candles, timeframes, drawing geometry, indicators, SMC.",
-  "license": "UNLICENSED",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/easy-candle/easychart.git",
+    "directory": "packages/core"
+  },
+  "homepage": "https://github.com/easy-candle/easychart#readme",
+  "bugs": "https://github.com/easy-candle/easychart/issues",
+  "keywords": [
+    "chart",
+    "candlestick",
+    "trading",
+    "indicators",
+    "drawings",
+    "replay",
+    "lightweight-charts"
+  ],
   "type": "module",
   "sideEffects": false,
   "files": [
-    "dist"
+    "dist",
+    "LICENSE",
+    "README.md"
   ],
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -32,6 +50,6 @@
     "lightweight-charts": "^5.2.0"
   },
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
+    "access": "public"
   }
 }

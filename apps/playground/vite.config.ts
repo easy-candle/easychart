@@ -11,8 +11,6 @@ export default defineConfig({
     }
   },
   server: {
-    port: 5180,
-    // Also serve on the LAN address, a non-development host for the license overlay.
-    host: true
+    port: 5180
   }
 })

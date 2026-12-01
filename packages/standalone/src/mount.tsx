@@ -22,8 +22,6 @@ export type MountOptions = Pick<
   | 'chartType'
   | 'pricePrecision'
   | 'watermarkUrl'
-  | 'licenseKey'
-  | 'appId'
   | 'showOhlcLegend'
   | 'markers'
   | 'emptyMessage'
