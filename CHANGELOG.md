@@ -5,6 +5,10 @@ Versions follow [Semantic Versioning](https://semver.org): within a major versio
 
 ## [Unreleased]
 
+## [1.0.1]
+
+- Drawing tools no longer drop the next click after a drag. A cancelled click was leaving the placement guard set.
+
 ## [1.0.0]
 
 First public release, under the MIT license, published to npmjs.com.

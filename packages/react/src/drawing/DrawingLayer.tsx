@@ -486,6 +486,14 @@ export const DrawingLayer = memo(function DrawingLayer({
   const [draftDrawing, setDraftDrawing] = useState<Drawing | null>(null)
   const dragRef = useRef<DragState | null>(null)
   const suppressClickRef = useRef(false)
+
+  // preventDefault on mousedown cancels the click that would clear this flag.
+  function suppressFollowingClick(): void {
+    suppressClickRef.current = true
+    window.setTimeout(() => {
+      suppressClickRef.current = false
+    }, 0)
+  }
   const posPreviewRef = useRef(posPreview)
   const draftDrawingRef = useRef<Drawing | null>(null)
   const hoverRef = useRef<Point | null>(null)
@@ -739,10 +747,10 @@ export const DrawingLayer = memo(function DrawingLayer({
 
     function onUp(event: MouseEvent): void {
       const drag = dragRef.current
-      if (drag?.moved) suppressClickRef.current = true
+      if (drag?.moved) suppressFollowingClick()
 
       if (drag?.kind === 'place-two') {
-        suppressClickRef.current = true
+        suppressFollowingClick()
         if (drag.moved) {
           const local = coords.clientToLocal(event.clientX, event.clientY)
           if (local) {
@@ -764,7 +772,7 @@ export const DrawingLayer = memo(function DrawingLayer({
       }
 
       if (drag?.kind === 'pos-place') {
-        suppressClickRef.current = true
+        suppressFollowingClick()
         const preview = posPreviewRef.current
         if (preview && preview.id === drag.id) {
           updatePositionLevel(drag.id, drag.level, preview.price)
