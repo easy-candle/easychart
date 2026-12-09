@@ -21,8 +21,11 @@ export type StudyPointRole =
 
 export type StudyPoint = {
   time: number
+  /** A non-finite value (NaN) is a gap: lines break there and nothing is drawn. */
   value: number
   role?: StudyPointRole
+  /** Color of this bar's segment, column or dot. Defaults to the plot style color. */
+  color?: string
 }
 
 export type HistogramPalette = {
@@ -32,7 +35,11 @@ export type HistogramPalette = {
   fallBelow: string
 }
 
-export type StudyPlotKind = 'line' | 'histogram' | 'dots'
+/**
+ * `line` and `step` are lines (step holds each value until the next bar). `histogram` colors columns
+ * by role; `columns` by point color. `dots`, `circles` and `cross` draw a mark on each value.
+ */
+export type StudyPlotKind = 'line' | 'step' | 'histogram' | 'columns' | 'dots' | 'circles' | 'cross'
 
 export type StudyPlot = {
   id: string
@@ -105,6 +112,50 @@ export type StudyScale = {
   max: number
 }
 
+export type StudyMarkerShape =
+  | 'circle'
+  | 'square'
+  | 'diamond'
+  | 'triangleUp'
+  | 'triangleDown'
+  | 'arrowUp'
+  | 'arrowDown'
+  | 'cross'
+  | 'xcross'
+  | 'flag'
+  | 'labelUp'
+  | 'labelDown'
+  /** Text only: `text` is drawn as the mark. */
+  | 'none'
+
+export type StudyMarkerSize = 'tiny' | 'small' | 'normal' | 'large' | 'huge'
+
+/** A shape or character on one bar. */
+export type StudyMarker = {
+  time: number
+  /** Price the mark anchors to: the bar high for `above`, low for `below`, any value for `absolute`. */
+  price: number
+  /** `above` draws upward from `price`, `below` downward, `absolute` centred on it. */
+  position: 'above' | 'below' | 'absolute'
+  shape: StudyMarkerShape
+  color: string
+  size?: StudyMarkerSize
+  text?: string
+  textColor?: string
+}
+
+/** A colored band behind one bar, the full height of the pane. */
+export type StudyBackground = {
+  time: number
+  color: string
+}
+
+/** A color for one candle (body, border and wick). */
+export type StudyBarColor = {
+  time: number
+  color: string
+}
+
 export type StudyOverlay = {
   id: string
   type: 'study'
@@ -113,6 +164,14 @@ export type StudyOverlay = {
   plots: StudyPlot[]
   fills: StudyFill[]
   levels: StudyLevel[]
+  /** Display name, for hosts that list overlays they supply themselves. */
+  label?: string
+  /** Decimal places on the overlay's price scale. Defaults to the chart precision (or 2 with `scale`). */
+  precision?: number
+  markers?: StudyMarker[]
+  backgrounds?: StudyBackground[]
+  /** Candle colors. Only applied for overlays on the price pane. */
+  barColors?: StudyBarColor[]
 }
 
 export type StudyIndicatorDefinition = {

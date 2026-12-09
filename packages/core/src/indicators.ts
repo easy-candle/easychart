@@ -31,7 +31,18 @@ import { computeSmc } from './smc/compute'
 import { DEFAULT_SMC_SETTINGS, isEmptyScene } from './smc/settings'
 import type { SmcScene, SmcSettings } from './smc/types'
 
-export type { StudyFill, StudyOverlay, StudyPlot, StudyPoint, StudyStyle } from './indicators/studyTypes'
+export type {
+  StudyBackground,
+  StudyBarColor,
+  StudyFill,
+  StudyMarker,
+  StudyMarkerShape,
+  StudyMarkerSize,
+  StudyOverlay,
+  StudyPlot,
+  StudyPoint,
+  StudyStyle
+} from './indicators/studyTypes'
 export type { IndicatorInput, IndicatorSettings } from './indicators/studyTypes'
 
 export type OverlayPoint = {

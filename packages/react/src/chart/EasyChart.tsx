@@ -20,6 +20,7 @@ import {
   HistogramSeries,
   LineSeries,
   LineStyle,
+  LineType,
   type IChartApi,
   type ISeriesApi,
   type LineWidth,
@@ -42,23 +43,30 @@ import {
   type IndicatorSettings
 } from '@easy-candle/easychart-core/indicators'
 import {
+  applyBarColors,
   buildHeikinAshiPoint,
   buildSeriesData,
   toHeikinAshi,
   type ChartType
 } from '@easy-candle/easychart-core/chart/chartTypes'
 import { alignBandBars, BandFillPrimitive } from '@easy-candle/easychart-core/chart/bandFillPrimitive'
-import { DotPlotPrimitive } from '@easy-candle/easychart-core/chart/dotPlotPrimitive'
+import { BackgroundPrimitive } from '@easy-candle/easychart-core/chart/backgroundPrimitive'
+import { DotPlotPrimitive, type DotShape } from '@easy-candle/easychart-core/chart/dotPlotPrimitive'
+import { StudyMarkerPrimitive } from '@easy-candle/easychart-core/chart/studyMarkerPrimitive'
 import { ImageWatermarkPrimitive } from '@easy-candle/easychart-core/chart/imageWatermarkPrimitive'
 import {
+  gapAwareRows,
   lineOverlayCanPatch,
   lineOverlayCursor,
+  tailHasGap,
   type LineOverlayCursor
 } from '@easy-candle/easychart-core/chart/overlaySeriesUpdate'
 import {
   HISTOGRAM_PALETTE,
   type StudyFill,
   type StudyLevel,
+  type StudyMarker,
+  type StudyOverlay,
   type StudyPoint,
   type StudyPointRole,
   type StudyScale,
@@ -296,6 +304,12 @@ export type EasyChartProps = {
   onReachHistoryEdge?: (info: VisibleRangeInfo) => void
   /** Bars from either end that still count as "at the edge". */
   edgeThreshold?: number
+  /**
+   * Studies the host computes itself (for example user scripts), drawn like built-in indicators.
+   * They are not in the indicator store or legend; the host lists them. Keep the array and its
+   * overlays referentially stable between renders when nothing changed.
+   */
+  externalOverlays?: StudyOverlay[]
   /** Overlay layers, rendered inside `<ChartLayers>`. */
   children?: ReactNode
   /** Imperative API: indicators, drawings, coords, save/load and events. */
@@ -372,6 +386,7 @@ function EasyChartView({
   onPriceScaleWidthChange,
   onReachHistoryEdge,
   edgeThreshold = DEFAULT_EDGE_THRESHOLD,
+  externalOverlays,
   children,
   ref
 }: EasyChartProps) {
@@ -407,10 +422,14 @@ function EasyChartView({
     }
     return next
   }, [migration, storedInputs])
-  const overlays = useMemo(
+  const builtInOverlays = useMemo(
     () =>
       buildOverlays(candles, allowedIndicatorIds(migration.ids, isIndicatorAllowed), settingsByInstance),
     [candles, migration.ids, isIndicatorAllowed, settingsByInstance]
+  )
+  const overlays = useMemo<ChartOverlay[]>(
+    () => (externalOverlays?.length ? [...builtInOverlays, ...externalOverlays] : builtInOverlays),
+    [builtInOverlays, externalOverlays]
   )
   const indicatorStyles = useIndicatorStyles((s) => s.byId)
   const chartSettings = useChartSettings()
@@ -430,6 +449,11 @@ function EasyChartView({
   const fixedScaleKeysRef = useRef<Set<string>>(new Set())
   const histogramSeriesRef = useRef<Map<string, ISeriesApi<'Histogram'>>>(new Map())
   const dotPlotRef = useRef<Map<string, { host: ISeriesApi<'Line'>; primitive: DotPlotPrimitive }>>(new Map())
+  const studyMarkerRef = useRef<Map<string, { host: ISeriesApi<SeriesType>; primitive: StudyMarkerPrimitive }>>(new Map())
+  const backgroundRef = useRef<Map<string, { host: ISeriesApi<SeriesType>; primitive: BackgroundPrimitive }>>(new Map())
+  /** Candle colors from overlays, by bar time, and the arrays they came from (to skip unchanged updates). */
+  const barColorsRef = useRef<Map<number, string>>(new Map())
+  const barColorSourcesRef = useRef<unknown[]>([])
   const onPriceScaleWidthChangeRef = useRef(onPriceScaleWidthChange)
   const onReachHistoryEdgeRef = useRef(onReachHistoryEdge)
   const onChartReadyRef = useRef(onChartReady)
@@ -545,7 +569,7 @@ function EasyChartView({
       haPrevRef.current = null
     }
 
-    series.setData(buildSeriesData(type, data) as never)
+    series.setData(applyBarColors(type, buildSeriesData(type, data), barColorsRef.current) as never)
     // A new series means a new history edge: allow one more edge callback.
     rangeCandlesRef.current = data
     lastSeriesTimeRef.current = data.length > 0 ? data[data.length - 1].time : null
@@ -608,9 +632,22 @@ function EasyChartView({
       }
     }
 
+    const barColor = type === 'line' ? undefined : barColorsRef.current.get(candle.time)
+    if (barColor) {
+      point =
+        type === 'bar'
+          ? { ...(point as object), color: barColor }
+          : { ...(point as object), color: barColor, borderColor: barColor, wickColor: barColor }
+    }
     series.update(point as never)
     lastSeriesTimeRef.current = candle.time
     return true
+  }
+
+  /** Price format of an overlay series: its own precision, else 2 on a fixed scale, else the chart's. */
+  function overlayPriceFormat(scale: StudyScale | undefined, precision: number | undefined) {
+    if (precision != null) return toChartPriceFormat(precision)
+    return scale ? { type: 'price' as const, precision: 2, minMove: 0.01 } : toChartPriceFormat(pricePrecisionRef.current)
   }
 
   function ensureLineSeries(
@@ -618,20 +655,21 @@ function EasyChartView({
     key: string,
     style: StudyStyle,
     paneIndex: number,
-    scale: StudyScale | undefined
+    scale: StudyScale | undefined,
+    step = false,
+    precision?: number
   ): ISeriesApi<'Line'> {
     const map = overlaySeriesRef.current
     const options = {
       color: style.color,
       lineWidth: toLineWidth(style.lineWidth),
       lineStyle: style.lineStyle as LineStyle,
+      lineType: step ? LineType.WithSteps : LineType.Simple,
       visible: style.visible !== false,
       priceLineVisible: false,
       lastValueVisible: false,
       crosshairMarkerVisible: false,
-      priceFormat: scale
-        ? { type: 'price' as const, precision: 2, minMove: 0.01 }
-        : toChartPriceFormat(pricePrecisionRef.current),
+      priceFormat: overlayPriceFormat(scale, precision),
       autoscaleInfoProvider: scale
         ? () => ({
             priceRange: { minValue: scale.min, maxValue: scale.max }
@@ -652,14 +690,14 @@ function EasyChartView({
   function applyLineData(
     series: ISeriesApi<'Line'>,
     key: string,
-    data: { time: number; value: number }[]
+    data: { time: number; value: number; color?: string }[]
   ): void {
     const cursors = overlayCursorRef.current
     const previous = cursors.get(key) ?? null
     const last = data[data.length - 1]
-    if (previous && last && lineOverlayCanPatch(previous, data)) {
+    if (previous && last && !tailHasGap(data) && lineOverlayCanPatch(previous, data)) {
       try {
-        series.update({ time: last.time as Time, value: last.value })
+        series.update((last.color ? { time: last.time, value: last.value, color: last.color } : { time: last.time, value: last.value }) as never)
         const next = lineOverlayCursor(data)
         if (next) cursors.set(key, next)
         return
@@ -668,7 +706,8 @@ function EasyChartView({
       }
     }
 
-    series.setData(data as never)
+    const needsRows = data.some((point) => point.color !== undefined || !Number.isFinite(point.value))
+    series.setData((needsRows ? gapAwareRows(data) : data) as never)
     const next = lineOverlayCursor(data)
     if (next) cursors.set(key, next)
     else cursors.delete(key)
@@ -723,16 +762,15 @@ function EasyChartView({
     key: string,
     paneIndex: number,
     scale: StudyScale | undefined,
-    visible: boolean
+    visible: boolean,
+    precision?: number
   ): ISeriesApi<'Histogram'> {
     const options = {
       priceLineVisible: false,
       lastValueVisible: false,
       visible,
       base: 0,
-      priceFormat: scale
-        ? { type: 'price' as const, precision: 2, minMove: 0.01 }
-        : toChartPriceFormat(pricePrecisionRef.current)
+      priceFormat: overlayPriceFormat(scale, precision)
     }
     const map = histogramSeriesRef.current
     let series = map.get(key)
@@ -750,19 +788,25 @@ function EasyChartView({
     series: ISeriesApi<'Histogram'>,
     key: string,
     data: StudyPoint[],
-    palette: typeof HISTOGRAM_PALETTE
+    palette: typeof HISTOGRAM_PALETTE,
+    /** Columns colored per point (falling back to this color) instead of by role. */
+    columnColor?: string
   ): void {
-    const rows = data.map((point) => ({
-      time: point.time as Time,
-      value: point.value,
-      color: histogramColor(point.role, palette)
-    }))
+    const rows = data.map((point) =>
+      Number.isFinite(point.value)
+        ? {
+            time: point.time as Time,
+            value: point.value,
+            color: columnColor ? (point.color ?? columnColor) : histogramColor(point.role, palette)
+          }
+        : { time: point.time as Time }
+    )
     const cursors = overlayCursorRef.current
     const previous = cursors.get(key) ?? null
     const last = rows[rows.length - 1]
     if (previous && last && lineOverlayCanPatch(previous, data)) {
       try {
-        series.update(last)
+        series.update(last as never)
         const next = lineOverlayCursor(data)
         if (next) cursors.set(key, next)
         return
@@ -770,7 +814,7 @@ function EasyChartView({
         // A replaced window falls through to a full set.
       }
     }
-    series.setData(rows)
+    series.setData(rows as never)
     const next = lineOverlayCursor(data)
     if (next) cursors.set(key, next)
     else cursors.delete(key)
@@ -782,10 +826,8 @@ function EasyChartView({
     role: 'up' | 'down'
   ): void {
     series.setData(
-      data.map((point) =>
-        point.role === role
-          ? { time: point.time as Time, value: point.value }
-          : { time: point.time as Time }
+      gapAwareRows(
+        data.map((point) => ({ time: point.time, value: point.role === role ? point.value : Number.NaN }))
       ) as never
     )
   }
@@ -795,7 +837,9 @@ function EasyChartView({
     host: ISeriesApi<'Line'>,
     data: StudyPoint[],
     color: string,
-    visible: boolean
+    visible: boolean,
+    shape: DotShape = 'circle',
+    size = 1
   ): void {
     const dots = dotPlotRef.current
     let entry = dots.get(key)
@@ -810,7 +854,7 @@ function EasyChartView({
       entry = { host, primitive }
       dots.set(key, entry)
     }
-    entry.primitive.setDots(data, color, visible)
+    entry.primitive.setDots(data, color, visible, { shape, size })
   }
 
   function syncLevels(key: string, host: ISeriesApi<'Line'>, levels: StudyLevel[]): void {
@@ -845,6 +889,62 @@ function EasyChartView({
     levelLineRef.current.set(key, { host, signature, lines })
   }
 
+  function syncAttached<P extends StudyMarkerPrimitive | BackgroundPrimitive>(
+    map: Map<string, { host: ISeriesApi<SeriesType>; primitive: P }>,
+    key: string,
+    host: ISeriesApi<SeriesType>,
+    create: () => P
+  ): P {
+    let entry = map.get(key)
+    if (entry && entry.host !== host) {
+      try {
+        entry.host.detachPrimitive(entry.primitive)
+      } catch {
+        // The old host series may already be gone (chart type swap).
+      }
+      map.delete(key)
+      entry = undefined
+    }
+    if (!entry) {
+      const primitive = create()
+      host.attachPrimitive(primitive)
+      entry = { host, primitive }
+      map.set(key, entry)
+    }
+    return entry.primitive
+  }
+
+  function dropAttached<P extends StudyMarkerPrimitive | BackgroundPrimitive>(
+    map: Map<string, { host: ISeriesApi<SeriesType>; primitive: P }>,
+    wanted: Set<string>
+  ): void {
+    for (const [key, entry] of map.entries()) {
+      if (wanted.has(key)) continue
+      try {
+        entry.host.detachPrimitive(entry.primitive)
+      } catch {
+        // Host already removed.
+      }
+      map.delete(key)
+    }
+  }
+
+  /** Recolor candles when the set of `barColors` arrays changed. */
+  function syncBarColors(sources: StudyOverlay[]): void {
+    const arrays = sources.map((overlay) => overlay.barColors)
+    const previous = barColorSourcesRef.current
+    if (arrays.length === previous.length && arrays.every((array, index) => array === previous[index])) return
+    barColorSourcesRef.current = arrays
+    const colors = new Map<number, string>()
+    for (const array of arrays) for (const entry of array ?? []) colors.set(entry.time, entry.color)
+    const hadColors = barColorsRef.current.size > 0
+    barColorsRef.current = colors
+    const series = seriesRef.current
+    if (!series || (!hadColors && colors.size === 0)) return
+    const type = chartTypeRef.current
+    series.setData(applyBarColors(type, buildSeriesData(type, rangeCandlesRef.current), colors) as never)
+  }
+
   function syncOverlays(nextOverlays: ChartOverlay[] | null | undefined): void {
     const chart = chartRef.current
     if (!chart) return
@@ -858,13 +958,15 @@ function EasyChartView({
     const wantedHistograms = new Set<string>()
     const lines: Array<{
       key: string
-      data: { time: number; value: number }[]
+      data: { time: number; value: number; color?: string }[]
       style: StudyStyle
       paneIndex: number
       scale?: StudyScale
       oscillatorId?: string
       gapRole?: 'up' | 'down'
       gapSource?: StudyPoint[]
+      step?: boolean
+      precision?: number
     }> = []
     const histograms: Array<{
       key: string
@@ -874,12 +976,16 @@ function EasyChartView({
       scale?: StudyScale
       oscillatorId?: string
       visible: boolean
+      columnColor?: string
+      precision?: number
     }> = []
     const dots: Array<{
       key: string
       data: StudyPoint[]
       color: string
       visible: boolean
+      shape: DotShape
+      size: number
     }> = []
     const fills: Array<{
       key: string
@@ -889,6 +995,16 @@ function EasyChartView({
       to: { time: number; value: number }[]
     }> = []
     const levels: Array<{ key: string; hostKey: string; levels: StudyLevel[] }> = []
+    /** Markers and backgrounds, hosted by the candle series (price pane) or a line of the overlay. */
+    const attachments: Array<{
+      key: string
+      hostKey: string | null
+      markers?: StudyMarker[]
+      backgrounds?: { time: number; color: string }[]
+    }> = []
+    const wantedMarkers = new Set<string>()
+    const wantedBackgrounds = new Set<string>()
+    const barColorOverlays: StudyOverlay[] = []
     const liveOscillators = new Set<string>()
     let oscillatorPane = 0
 
@@ -912,11 +1028,12 @@ function EasyChartView({
       const paneIndex = overlay.pane === 'oscillator' ? (oscillatorPane += 1) : 0
       const plots = new Map<string, { kind: string; data: { time: number; value: number }[]; style: StudyStyle }>()
       let hostKey = ''
+      const precision = overlay.precision
       for (const plot of overlay.plots) {
         const merged = mergedPlotStyle(indicatorStyles, overlay.id, plot)
         const key = `${overlay.id}:${plot.id}`
         const oscillatorId = overlay.pane === 'oscillator' ? overlay.id : undefined
-        if (plot.kind === 'histogram') {
+        if (plot.kind === 'histogram' || plot.kind === 'columns') {
           wantedHistograms.add(key)
           if (overlay.scale) fixedScale.add(key)
           histograms.push({
@@ -926,11 +1043,13 @@ function EasyChartView({
             paneIndex,
             scale: overlay.scale,
             oscillatorId,
-            visible: merged.style.visible !== false
+            visible: merged.style.visible !== false,
+            columnColor: plot.kind === 'columns' ? merged.style.color : undefined,
+            precision
           })
           continue
         }
-        if (plot.kind === 'dots') {
+        if (plot.kind === 'dots' || plot.kind === 'circles' || plot.kind === 'cross') {
           wantedSeries.add(key)
           wantedDots.add(key)
           if (overlay.scale) fixedScale.add(key)
@@ -944,17 +1063,20 @@ function EasyChartView({
             },
             paneIndex,
             scale: overlay.scale,
-            oscillatorId
+            oscillatorId,
+            precision
           })
           dots.push({
             key,
             data: plot.data,
             color: merged.style.color,
-            visible: merged.style.visible !== false
+            visible: merged.style.visible !== false,
+            shape: plot.kind === 'cross' ? 'cross' : 'circle',
+            size: plot.kind === 'dots' ? 1 : merged.style.lineWidth
           })
           continue
         }
-        if (plot.kind !== 'line') continue
+        if (plot.kind !== 'line' && plot.kind !== 'step') continue
         const trend = plot.data.some((point) => point.role === 'up' || point.role === 'down')
         if (trend) {
           const upKey = `${key}:up`
@@ -998,10 +1120,13 @@ function EasyChartView({
           style: merged.style,
           paneIndex,
           scale: overlay.scale,
-          oscillatorId
+          oscillatorId,
+          step: plot.kind === 'step',
+          precision
         })
-        plots.set(key, { kind: plot.kind, data: plot.data, style: merged.style })
-        plots.set(plot.id, { kind: plot.kind, data: plot.data, style: merged.style })
+        // Fills pair plots as lines; a step plot fills like a line.
+        plots.set(key, { kind: 'line', data: plot.data, style: merged.style })
+        plots.set(plot.id, { kind: 'line', data: plot.data, style: merged.style })
       }
       for (const fill of overlay.fills) {
         const merged = mergedFillStyle(indicatorStyles, overlay.id, fill)
@@ -1019,6 +1144,41 @@ function EasyChartView({
           to: to.data
         })
       }
+      const hasMarkers = (overlay.markers?.length ?? 0) > 0
+      const hasBackgrounds = (overlay.backgrounds?.length ?? 0) > 0
+      if (hasMarkers || hasBackgrounds) {
+        // On the price pane the candles host them; elsewhere a line of the overlay, or a hidden line.
+        let attachHost: string | null = overlay.pane === 'price' ? null : hostKey
+        if (overlay.pane !== 'price' && !attachHost) {
+          attachHost = `${overlay.id}:__host`
+          wantedSeries.add(attachHost)
+          const prices = new Map<number, number>()
+          for (const marker of overlay.markers ?? []) {
+            if (Number.isFinite(marker.price)) prices.set(marker.time, marker.price)
+          }
+          for (const background of overlay.backgrounds ?? []) {
+            if (!prices.has(background.time)) prices.set(background.time, Number.NaN)
+          }
+          lines.push({
+            key: attachHost,
+            data: [...prices.entries()].sort((a, b) => a[0] - b[0]).map(([time, value]) => ({ time, value })),
+            style: { color: 'rgba(0, 0, 0, 0)', lineWidth: 1, lineStyle: 0 },
+            paneIndex,
+            scale: overlay.scale,
+            oscillatorId: overlay.pane === 'oscillator' ? overlay.id : undefined,
+            precision
+          })
+        }
+        if (hasMarkers) {
+          wantedMarkers.add(overlay.id)
+          attachments.push({ key: overlay.id, hostKey: attachHost, markers: overlay.markers })
+        }
+        if (hasBackgrounds) {
+          wantedBackgrounds.add(overlay.id)
+          attachments.push({ key: overlay.id, hostKey: attachHost, backgrounds: overlay.backgrounds })
+        }
+      }
+      if (overlay.pane === 'price' && overlay.barColors?.length) barColorOverlays.push(overlay)
       if (hostKey && overlay.levels.length) {
         wantedLevels.add(overlay.id)
         levels.push({
@@ -1072,7 +1232,15 @@ function EasyChartView({
     }
 
     for (const line of lines) {
-      const series = ensureLineSeries(chart, line.key, line.style, line.paneIndex, line.scale)
+      const series = ensureLineSeries(
+        chart,
+        line.key,
+        line.style,
+        line.paneIndex,
+        line.scale,
+        line.step,
+        line.precision
+      )
       if (line.gapRole && line.gapSource) applyGappedLine(series, line.gapSource, line.gapRole)
       else applyLineData(series, line.key, line.data)
       if (line.oscillatorId) sizeOscillatorPane(chart, series, line.oscillatorId)
@@ -1084,16 +1252,17 @@ function EasyChartView({
         histogram.key,
         histogram.paneIndex,
         histogram.scale,
-        histogram.visible
+        histogram.visible,
+        histogram.precision
       )
-      applyHistogramData(series, histogram.key, histogram.data, histogram.palette)
+      applyHistogramData(series, histogram.key, histogram.data, histogram.palette, histogram.columnColor)
       if (histogram.oscillatorId) sizeOscillatorPane(chart, series, histogram.oscillatorId)
     }
 
     for (const dot of dots) {
       const host = map.get(dot.key)
       if (!host) continue
-      syncDots(dot.key, host, dot.data, dot.color, dot.visible)
+      syncDots(dot.key, host, dot.data, dot.color, dot.visible, dot.shape, dot.size)
     }
 
     for (const fill of fills) {
@@ -1107,6 +1276,20 @@ function EasyChartView({
       if (!host) continue
       syncLevels(level.key, host, level.levels)
     }
+
+    dropAttached(studyMarkerRef.current, wantedMarkers)
+    dropAttached(backgroundRef.current, wantedBackgrounds)
+    for (const item of attachments) {
+      const host = item.hostKey ? map.get(item.hostKey) : seriesRef.current
+      if (!host) continue
+      if (item.markers) {
+        syncAttached(studyMarkerRef.current, item.key, host, () => new StudyMarkerPrimitive()).setMarkers(item.markers)
+      }
+      if (item.backgrounds) {
+        syncAttached(backgroundRef.current, item.key, host, () => new BackgroundPrimitive()).setBars(item.backgrounds)
+      }
+    }
+    syncBarColors(barColorOverlays)
   }
 
   useEffect(() => {
@@ -1298,7 +1481,7 @@ function EasyChartView({
       haPrevRef.current = null
     }
 
-    series.setData(buildSeriesData(chartType, data) as never)
+    series.setData(applyBarColors(chartType, buildSeriesData(chartType, data), barColorsRef.current) as never)
     rangeCandlesRef.current = data
     reportedEdgeKeyRef.current = null
 
@@ -1424,7 +1607,8 @@ function EasyChartView({
 
   useEffect(() => {
     syncOverlays(overlays)
-  }, [overlays, indicatorStyles])
+    // chartType: markers, backgrounds and bar colors live on the candle series, which a type change replaces.
+  }, [overlays, indicatorStyles, chartType])
 
   // Keep the visible-range handler reading the series currently on the chart.
   useEffect(() => {

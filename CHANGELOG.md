@@ -5,6 +5,10 @@ Versions follow [Semantic Versioning](https://semver.org): within a major versio
 
 ## [Unreleased]
 
+- `externalOverlays` prop on `EasyChart`: the host passes studies it computes itself (for example user scripts) and they draw like built-in indicators, on the price pane or in their own pane.
+- Study overlays gain: gaps (a `NaN` value breaks the line), per-point colors on lines, columns and dots, `step` lines, `columns`, `circles` and `cross` plot kinds, a `precision` and a `label`, `markers` (shapes and text above, below or at a price; new `StudyMarkerPrimitive`), `backgrounds` (per-bar background bands; new `BackgroundPrimitive`) and `barColors` (candle colors; new `applyBarColors`).
+- Line gaps really break the line: lightweight-charts joins lines across whitespace, so the segment that would bridge a gap is now hidden (`gapAwareRows`). This also removes the joining segments of two-color trend lines such as SuperTrend.
+
 ## [1.1.1]
 
 - Fib retracement levels now follow TradingView and MetaTrader: ratio 0 sits on the second point and 1 on the first, so 0.618 is a 61.8% pullback from where the move ended. Earlier versions had 0.236/0.382/0.618 mirrored. Saved fibs keep their points; their inner levels redraw at the corrected prices. `fibPriceAtLevel` and `drawingValues` change to match.

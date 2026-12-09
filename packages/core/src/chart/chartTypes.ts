@@ -66,3 +66,20 @@ export function buildSeriesData(type: ChartType, candles: Candle[]): ChartSeries
     close: candle.close
   }))
 }
+
+/**
+ * Recolor bars by time (candle body, border and wick; bar color for OHLC bars). Line charts have no
+ * bars and are returned unchanged. Returns the same array when there is nothing to color.
+ */
+export function applyBarColors(
+  type: ChartType,
+  data: ChartSeriesData,
+  colors: ReadonlyMap<number, string>
+): ChartSeriesData {
+  if (type === 'line' || colors.size === 0) return data
+  return data.map((point) => {
+    const color = colors.get(point.time as number)
+    if (!color) return point
+    return type === 'bar' ? { ...point, color } : { ...point, color, borderColor: color, wickColor: color }
+  })
+}

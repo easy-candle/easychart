@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Candle } from '../candleUtils'
 import {
   buildHeikinAshiPoint,
+  applyBarColors,
   buildSeriesData,
   CHART_TYPES,
   isChartType,
@@ -109,5 +110,32 @@ describe('buildSeriesData', () => {
     for (const type of ['candlestick', 'heikinashi', 'line', 'bar'] as const) {
       expect(buildSeriesData(type, [])).toEqual([])
     }
+  })
+})
+
+describe('applyBarColors', () => {
+  const candles = [
+    { time: 1, open: 1, high: 2, low: 0, close: 1.5 },
+    { time: 2, open: 1.5, high: 3, low: 1, close: 2.5 }
+  ]
+  const colors = new Map([[2, '#FF0000']])
+
+  it('colors candle body, border and wick, and bar color for OHLC bars', () => {
+    expect(applyBarColors('candlestick', buildSeriesData('candlestick', candles), colors)[1]).toMatchObject({
+      color: '#FF0000',
+      borderColor: '#FF0000',
+      wickColor: '#FF0000'
+    })
+    const bars = applyBarColors('bar', buildSeriesData('bar', candles), colors)
+    expect(bars[1]).toMatchObject({ color: '#FF0000' })
+    expect(bars[1]).not.toHaveProperty('wickColor')
+    expect(bars[0]).not.toHaveProperty('color')
+  })
+
+  it('leaves line charts and empty color maps alone', () => {
+    const line = buildSeriesData('line', candles)
+    expect(applyBarColors('line', line, colors)).toBe(line)
+    const data = buildSeriesData('candlestick', candles)
+    expect(applyBarColors('candlestick', data, new Map())).toBe(data)
   })
 })
