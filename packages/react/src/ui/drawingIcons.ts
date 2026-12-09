@@ -1,31 +1,63 @@
-/** Drawing-tool SVGs. Strokes use currentColor so they follow the button color. */
+/**
+ * Drawing-tool SVGs on a 28px grid. Strokes use currentColor so they follow the button
+ * color; filled accents use currentColor with a low opacity.
+ */
 
-export const FIBONACCI_ICON =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"> <line x1="4.5" y1="4.5" x2="19.5" y2="4.5" /> <line x1="4.5" y1="9.5" x2="17.5" y2="9.5" /> <circle cx="19.5" cy="9.5" r="2" /> <line x1="4.5" y1="14.5" x2="19.5" y2="14.5" /> <circle cx="4.5" cy="19.5" r="2" /> <line x1="6.5" y1="19.5" x2="19.5" y2="19.5" /> </svg>'
+const svg = (body: string): string =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`
 
-export const FIB_CHANNEL_ICON =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"> <line x1="6.8" y1="9.2" x2="17.2" y2="4.8" /> <line x1="6.8" y1="14.2" x2="17.2" y2="9.8" /> <line x1="6.8" y1="19.2" x2="17.2" y2="14.8" /> <circle cx="5.5" cy="9.7" r="2" /> <circle cx="18.5" cy="4.3" r="2" /> <circle cx="5.5" cy="14.7" r="2" /> </svg>'
+/** Line through two anchor points. */
+export const TRENDLINE_ICON = svg(
+  '<circle cx="6.5" cy="21.5" r="2"/><circle cx="21.5" cy="6.5" r="2"/><path d="M7.9 20.1 20.1 7.9"/>'
+)
 
-export const HLINE_ICON =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"> <line x1="3.5" y1="12" x2="10" y2="12" /> <circle cx="12" cy="12" r="2" /> <line x1="14" y1="12" x2="20.5" y2="12" /> </svg>'
+/** Full-width line through one anchor. */
+export const HLINE_ICON = svg('<path d="M3.5 14h8.5M16 14h8.5"/><circle cx="14" cy="14" r="2"/>')
 
-export const VLINE_ICON =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"> <line x1="12" y1="3.5" x2="12" y2="10" /> <circle cx="12" cy="12" r="2" /> <line x1="12" y1="14" x2="12" y2="20.5" /> </svg>'
+/** Full-height line through one anchor. */
+export const VLINE_ICON = svg('<path d="M14 3.5V12M14 16v8.5"/><circle cx="14" cy="14" r="2"/>')
 
-export const LONG_ICON =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"> <line x1="3.5" y1="19.5" x2="20.5" y2="19.5" stroke-dasharray="2.5 2" /> <path d="M12 5 L7.5 9.5 M12 5 L16.5 9.5 M12 5 L12 16" /> <circle cx="12" cy="16" r="2" /> </svg>'
+/** Stacked retracement levels between a low and a high anchor, with the dashed swing. */
+export const FIBONACCI_ICON = svg(
+  '<path d="M4 6.5h15.5M4 11h20M4 15.5h20M8.5 21.5H24"/>' +
+    '<circle cx="21.5" cy="6.5" r="2"/><circle cx="6.5" cy="21.5" r="2"/>' +
+    '<path d="M8 20 20 8" stroke-dasharray="1.5 2.2" stroke-opacity=".7"/>'
+)
 
-export const RECTANGLE_ICON =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"> <line x1="8" y1="6" x2="16" y2="6" /> <line x1="18" y1="8" x2="18" y2="16" /> <line x1="8" y1="18" x2="16" y2="18" /> <line x1="6" y1="8" x2="6" y2="16" /> <circle cx="6" cy="6" r="2" /> <circle cx="18" cy="6" r="2" /> <circle cx="18" cy="18" r="2" /> <circle cx="6" cy="18" r="2" /> </svg>'
+/** Three parallel sloped levels: the base P1–P2 and the width through P3. */
+export const FIB_CHANNEL_ICON = svg(
+  '<path d="M8 11.2 20 6.4M4 17.4 24 9.4M8 22.6 24 16.2"/>' +
+    '<circle cx="6.2" cy="12" r="2"/><circle cx="21.8" cy="5.7" r="2"/><circle cx="6.2" cy="23.3" r="2"/>'
+)
 
-export const SHORT_ICON =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"> <line x1="3.5" y1="4.5" x2="20.5" y2="4.5" stroke-dasharray="2.5 2" /> <path d="M12 19 L7.5 14.5 M12 19 L16.5 14.5 M12 19 L12 8" /> <circle cx="12" cy="8" r="2" /> </svg>'
+/** Box with four corner handles. */
+export const RECTANGLE_ICON = svg(
+  '<path d="M8.5 7h11M21 8.5v11M8.5 21h11M7 8.5v11"/>' +
+    '<circle cx="7" cy="7" r="1.5"/><circle cx="21" cy="7" r="1.5"/><circle cx="21" cy="21" r="1.5"/><circle cx="7" cy="21" r="1.5"/>'
+)
 
-export const TRENDLINE_ICON =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"> <circle cx="5.5" cy="18.5" r="2" /> <circle cx="18.5" cy="5.5" r="2" /> <line x1="6.91" y1="17.09" x2="17.09" y2="6.91" /> </svg>'
+/** Position box: profit zone above the entry line, shaded stop zone below, arrow up. */
+export const LONG_ICON = svg(
+  '<rect x="5" y="4.5" width="18" height="19" rx="1"/>' +
+    '<rect x="5" y="17" width="18" height="6.5" fill="currentColor" fill-opacity=".22" stroke="none"/>' +
+    '<path d="M5 17h18" stroke-width="1.6"/><path d="M14 14V8M11.5 10.5 14 8l2.5 2.5"/>'
+)
 
-export const FIXED_VOLUME_PROFILE_ICON =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"> <line x1="4.5" y1="6.5" x2="4.5" y2="17.5" /> <line x1="19.5" y1="6.5" x2="19.5" y2="17.5" /> <circle cx="4.5" cy="4.5" r="2" /> <circle cx="19.5" cy="19.5" r="2" /> <line x1="7" y1="8" x2="11" y2="8" /> <line x1="7" y1="10.5" x2="15" y2="10.5" /> <line x1="7" y1="13" x2="17" y2="13" /> <line x1="7" y1="15.5" x2="12" y2="15.5" /> </svg>'
+/** Position box: shaded stop zone above the entry line, profit zone below, arrow down. */
+export const SHORT_ICON = svg(
+  '<rect x="5" y="4.5" width="18" height="19" rx="1"/>' +
+    '<rect x="5" y="4.5" width="18" height="6.5" fill="currentColor" fill-opacity=".22" stroke="none"/>' +
+    '<path d="M5 11h18" stroke-width="1.6"/><path d="M14 14v6M11.5 17.5 14 20l2.5-2.5"/>'
+)
 
-export const ANCHORED_VOLUME_PROFILE_ICON =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"> <circle cx="4.5" cy="12" r="2" /> <line x1="4.5" y1="14" x2="4.5" y2="20" /> <line x1="4.5" y1="4" x2="4.5" y2="10" /> <line x1="8" y1="6" x2="13" y2="6" /> <line x1="8" y1="9.5" x2="17" y2="9.5" /> <line x1="8" y1="13" x2="20" y2="13" /> <line x1="8" y1="16.5" x2="15" y2="16.5" /> <line x1="8" y1="20" x2="11" y2="20" /> </svg>'
+/** Histogram between two time boundaries. */
+export const FIXED_VOLUME_PROFILE_ICON = svg(
+  '<path d="M4.5 4v20M23.5 4v20"/>' +
+    '<path d="M4.5 8h6M4.5 11.5h10.5M4.5 15h15M4.5 18.5h8.5M4.5 22h4" stroke-width="2.2" stroke-linecap="butt" stroke-opacity=".75"/>'
+)
+
+/** Histogram growing from one anchor bar. */
+export const ANCHORED_VOLUME_PROFILE_ICON = svg(
+  '<path d="M5 4v7.8M5 16.2V24"/><circle cx="5" cy="14" r="2"/>' +
+    '<path d="M9 7h6M9 10.5h10M9 14h14.5M9 17.5h9M9 21h4.5" stroke-width="2.2" stroke-linecap="butt" stroke-opacity=".75"/>'
+)

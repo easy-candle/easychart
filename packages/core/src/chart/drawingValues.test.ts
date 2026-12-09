@@ -3,7 +3,7 @@ import { parseDrawing } from './drawingSerialize'
 import { drawingPriceAt, drawingValues } from './drawingValues'
 
 describe('drawingValues', () => {
-  it('lists fib level prices from p1 toward p2', () => {
+  it('lists fib level prices from p2 (ratio 0) back toward p1 (ratio 1)', () => {
     const values = drawingValues(
       { id: 'f', type: 'fib', t1: 0, p1: 100, t2: 10, p2: 200 },
       { fibLevels: [{ ratio: 0 }, { ratio: 0.5 }, { ratio: 1 }] }
@@ -11,9 +11,9 @@ describe('drawingValues', () => {
     expect(values).toEqual({
       type: 'fib',
       levels: [
-        { ratio: 0, price: 100 },
+        { ratio: 0, price: 200 },
         { ratio: 0.5, price: 150 },
-        { ratio: 1, price: 200 }
+        { ratio: 1, price: 100 }
       ]
     })
   })
@@ -28,7 +28,12 @@ describe('drawingValues', () => {
       p2: 10,
       levels: [{ ratio: 0.618 }]
     })
-    expect(values).toEqual({ type: 'fib', levels: [{ ratio: 0.618, price: 6.18 }] })
+    expect(values?.type).toBe('fib')
+    if (values?.type === 'fib') {
+      expect(values.levels).toHaveLength(1)
+      expect(values.levels[0].ratio).toBe(0.618)
+      expect(values.levels[0].price).toBeCloseTo(3.82)
+    }
   })
 
   it('computes long risk, reward and risk/reward', () => {

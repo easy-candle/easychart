@@ -353,8 +353,13 @@ export function mirrorPositionLevel(
   return side === 'long' ? entry + tripled : entry - tripled
 }
 
+/**
+ * Price of a retracement level, TradingView / MetaTrader style: ratio 0 sits on the
+ * second point (the end of the move), ratio 1 on the first point. So 0.618 is a 61.8%
+ * pullback from where the move ended, and ratios above 1 extend past the start.
+ */
 export function fibPriceAtLevel(p1: number, p2: number, ratio: number): number {
-  return p1 + (p2 - p1) * ratio
+  return p2 + (p1 - p2) * ratio
 }
 
 /** Parallel segment at `ratio` between the base (P1–P2, ratio 0) and the width line through P3 (ratio 1). */
@@ -487,20 +492,32 @@ export function updateFibChannelHandle(
   return { ...drawing, t3: point.time, p3: point.price }
 }
 
+/** The corner across from `handle`, which stays put while that handle is dragged. */
+export function rectOppositeCorner(drawing: RectDrawing, handle: RectHandle): TrendPoint {
+  const left = Math.min(drawing.t1, drawing.t2)
+  const right = Math.max(drawing.t1, drawing.t2)
+  const top = Math.max(drawing.p1, drawing.p2)
+  const bottom = Math.min(drawing.p1, drawing.p2)
+  return {
+    time: handle === 'nw' || handle === 'sw' ? right : left,
+    price: handle === 'nw' || handle === 'ne' ? bottom : top
+  }
+}
+
+/**
+ * Move one rectangle corner to `point`; the opposite corner stays fixed.
+ * Dragging past an edge flips the box instead of collapsing it. During a drag,
+ * pass the drawing as it was at drag start so the fixed corner never drifts.
+ */
 export function updateRectHandle(
   drawing: RectDrawing,
   handle: RectHandle,
   point: TrendPoint
 ): RectDrawing {
-  let left = Math.min(drawing.t1, drawing.t2)
-  let right = Math.max(drawing.t1, drawing.t2)
-  let top = Math.max(drawing.p1, drawing.p2)
-  let bottom = Math.min(drawing.p1, drawing.p2)
-
-  if (handle === 'nw' || handle === 'sw') left = point.time
-  if (handle === 'ne' || handle === 'se') right = point.time
-  if (handle === 'nw' || handle === 'ne') top = point.price
-  if (handle === 'sw' || handle === 'se') bottom = point.price
-
+  const fixed = rectOppositeCorner(drawing, handle)
+  const left = Math.min(fixed.time, point.time)
+  const right = Math.max(fixed.time, point.time)
+  const top = Math.max(fixed.price, point.price)
+  const bottom = Math.min(fixed.price, point.price)
   return { ...drawing, t1: left, t2: right, p1: top, p2: bottom }
 }

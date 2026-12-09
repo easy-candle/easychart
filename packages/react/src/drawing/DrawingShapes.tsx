@@ -11,7 +11,12 @@ import {
   type RectHandle
 } from '@easy-candle/easychart-core/chart/drawingGeometry'
 import { fibLabelPlacement, fibLevelExtent } from '@easy-candle/easychart-core/chart/drawingPlotBounds'
-import { DEFAULT_FILL_OPACITY, isCssColor, withAlpha } from '@easy-candle/easychart-core/cssColor'
+import {
+  DEFAULT_FILL_OPACITY,
+  isCssColor,
+  parseColor,
+  withAlpha
+} from '@easy-candle/easychart-core/cssColor'
 import { interactive, PASSIVE, PASSIVE_TEXT, UI_FONT_STACK } from './svgStyles'
 import type { Point } from '../layers/ChartLayers'
 import { DEFAULT_PRICE_PRECISION, formatAssetPrice } from '@easy-candle/easychart-core/pricePrecision'
@@ -33,18 +38,11 @@ function formatRr(ratio: number): string {
   return rounded >= 10 ? rounded.toFixed(0) : rounded.toFixed(1)
 }
 
-/** "#RRGGBB" → "rgba(r, g, b, alpha)" for translucent zone fills. */
-function hexToRgba(hex: string, alpha: number): string {
-  const value = hex.replace('#', '')
-  const full = value.length === 3 ? value.split('').map((c) => c + c).join('') : value
-  const num = Number.parseInt(full, 16)
-  if (Number.isNaN(num)) return hex
-  const r = (num >> 16) & 255
-  const g = (num >> 8) & 255
-  const b = num & 255
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`
+/** Any CSS color as a translucent zone fill; an rgba color's own alpha scales `alpha`. */
+function zoneFill(color: string, alpha: number): string {
+  if (!isCssColor(color)) return withAlpha(DRAW_STROKE, alpha)
+  return withAlpha(color, parseColor(color).a * alpha)
 }
-
 
 /** SVG stroke-dasharray for a drawing style's line style (Solid → undefined). */
 export function drawingDashArray(style: { lineStyle?: DrawingLineStyle } | undefined): string | undefined {
@@ -484,7 +482,7 @@ export function FibShape({
             y={level.y}
             width={span}
             height={Math.max(0, next.y - level.y)}
-            fill={hexToRgba(levelColor(level), 0.06)}
+            fill={zoneFill(levelColor(level), 0.06)}
             style={PASSIVE}
           />
         )
@@ -658,7 +656,7 @@ export function FibChannelShape({
           <polygon
             key={`zone-${level.ratio}`}
             points={`${level.a.x},${level.a.y} ${level.b.x},${level.b.y} ${next.b.x},${next.b.y} ${next.a.x},${next.a.y}`}
-            fill={hexToRgba(levelColor(level), 0.06)}
+            fill={zoneFill(levelColor(level), 0.06)}
             style={PASSIVE}
           />
         )
@@ -899,8 +897,8 @@ export function PositionShape({
   )
   const tpColor = style?.tpColor ?? TP_ZONE_COLOR
   const slColor = style?.slColor ?? SL_ZONE_COLOR
-  const tpFill = hexToRgba(tpColor, 0.16)
-  const slFill = hexToRgba(slColor, 0.16)
+  const tpFill = zoneFill(tpColor, 0.16)
+  const slFill = zoneFill(slColor, 0.16)
   const fill = side === 'long' ? 'rgba(16, 185, 129, 0.10)' : 'rgba(242, 54, 69, 0.10)'
   const label = side === 'long' ? 'Long' : 'Short'
   const boxW = Math.max(0, x2 - x)

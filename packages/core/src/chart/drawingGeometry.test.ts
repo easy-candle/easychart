@@ -23,6 +23,7 @@ import {
   resolvedPositionLevels,
   translateDrawing,
   updateFibChannelHandle,
+  rectOppositeCorner,
   updateRectHandle,
   updateTwoPointEndpoint,
   type DrawingStyle,
@@ -91,13 +92,20 @@ const shortPos: PositionDrawing = {
 }
 
 describe('fibPriceAtLevel', () => {
-  it('uses MetaTrader default ratios from first click (0) to second (1)', () => {
+  it('puts 0 on the second point and 1 on the first, like TradingView and MetaTrader', () => {
     expect(FIB_LEVELS).toEqual([0, 0.236, 0.382, 0.5, 0.618, 1])
-    expect(fibPriceAtLevel(100, 200, 0)).toBe(100)
-    expect(fibPriceAtLevel(100, 200, 1)).toBe(200)
+    // Swing low 100 → swing high 200: retracements measure the pullback from 200.
+    expect(fibPriceAtLevel(100, 200, 0)).toBe(200)
+    expect(fibPriceAtLevel(100, 200, 1)).toBe(100)
     expect(fibPriceAtLevel(100, 200, 0.5)).toBe(150)
-    expect(fibPriceAtLevel(100, 200, 0.618)).toBeCloseTo(161.8)
-    expect(fibPriceAtLevel(100, 200, 0.236)).toBeCloseTo(123.6)
+    expect(fibPriceAtLevel(100, 200, 0.618)).toBeCloseTo(138.2)
+    expect(fibPriceAtLevel(100, 200, 0.236)).toBeCloseTo(176.4)
+  })
+
+  it('mirrors for a move down and extends past the first point above 1', () => {
+    expect(fibPriceAtLevel(200, 100, 0)).toBe(100)
+    expect(fibPriceAtLevel(200, 100, 0.618)).toBeCloseTo(161.8)
+    expect(fibPriceAtLevel(200, 100, 1.618)).toBeCloseTo(261.8)
   })
 
   it('formats default level labels', () => {
@@ -459,6 +467,31 @@ describe('updateRectHandle', () => {
       p1: 130,
       p2: 80
     })
+  })
+
+  it('flips instead of collapsing when a corner crosses the opposite edge', () => {
+    // nw dragged right of the right edge (40) and below the bottom (80).
+    expect(updateRectHandle(rect, 'nw', { time: 55, price: 70 })).toMatchObject({
+      t1: 40,
+      t2: 55,
+      p1: 80,
+      p2: 70
+    })
+  })
+
+  it('keeps the opposite corner fixed across a whole drag from the start state', () => {
+    let draft = rect
+    for (const time of [20, 35, 45, 60]) {
+      draft = updateRectHandle(rect, 'nw', { time, price: 120 })
+    }
+    expect(draft).toMatchObject({ t1: 40, t2: 60, p1: 120, p2: 80 })
+  })
+
+  it('names the fixed corner for every handle', () => {
+    expect(rectOppositeCorner(rect, 'nw')).toEqual({ time: 40, price: 80 })
+    expect(rectOppositeCorner(rect, 'ne')).toEqual({ time: 10, price: 80 })
+    expect(rectOppositeCorner(rect, 'sw')).toEqual({ time: 40, price: 120 })
+    expect(rectOppositeCorner(rect, 'se')).toEqual({ time: 10, price: 120 })
   })
 })
 

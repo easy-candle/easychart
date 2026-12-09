@@ -1,6 +1,6 @@
 {
   "name": "@easy-candle/easychart-standalone",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "Script-tag bundle of EasyChart with React inlined (window.EasyChart).",
   "license": "MIT",
@@ -10,7 +10,7 @@
     "demo": "vite --open /demo/"
   },
   "dependencies": {
-    "@easy-candle/easychart-core": "1.1.0",
-    "@easy-candle/easychart-react": "1.1.0"
+    "@easy-candle/easychart-core": "1.1.1",
+    "@easy-candle/easychart-react": "1.1.1"
   }
 }

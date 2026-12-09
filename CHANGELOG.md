@@ -5,6 +5,15 @@ Versions follow [Semantic Versioning](https://semver.org): within a major versio
 
 ## [Unreleased]
 
+## [1.1.1]
+
+- Fib retracement levels now follow TradingView and MetaTrader: ratio 0 sits on the second point and 1 on the first, so 0.618 is a 61.8% pullback from where the move ended. Earlier versions had 0.236/0.382/0.618 mirrored. Saved fibs keep their points; their inner levels redraw at the corrected prices. `fibPriceAtLevel` and `drawingValues` change to match.
+- Rectangle corners resize from the opposite corner, which stays fixed. Dragging past an edge flips the box instead of collapsing it. New `rectOppositeCorner` helper.
+- Horizontal and vertical lines and position target/stop lines need a 4px drag before they move, so a click no longer magnet-snaps them to a nearby candle.
+- Trend line, fib and rectangle can be placed by click, then click, as well as by press-drag-release.
+- Fib and position zone fills keep an `rgba(...)` color's transparency instead of painting it solid.
+- Drawing toolbar grouped like TradingView's: Lines, Fibonacci, Shapes, Positions and Volume profile. Each group button shows its last picked tool, and a corner arrow opens the group's menu. New `DRAWING_TOOL_GROUPS`, `drawingToolGroupOf` and `shownGroupTool` exports, and redrawn tool icons.
+
 ## [1.1.0]
 
 - Volume profile drawing tools, like TradingView's: **Fixed Range** (`vpfixed`, two points) and **Anchored** (`vpanchored`, one anchor running to the latest bar). Each shows a histogram of up/down, total or delta volume by price, the POC, and the value area (VAH/VAL), with per-drawing settings: rows or ticks per row, value area %, width, left/right placement, colors and an extended POC.

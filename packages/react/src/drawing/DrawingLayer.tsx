@@ -77,8 +77,8 @@ type BodyOrigin = { drawing: Drawing; time: number; price: number }
 const DRAWING_DRAG_THRESHOLD_PX = 4
 
 type DragState =
-  | { kind: 'hline'; id: string; moved: boolean }
-  | { kind: 'vline'; id: string; moved: boolean }
+  | { kind: 'hline'; id: string; moved: boolean; startX?: number; startY?: number }
+  | { kind: 'vline'; id: string; moved: boolean; startX?: number; startY?: number }
   | {
       kind: 'trend' | 'fib'
       id: string
@@ -124,7 +124,14 @@ type DragState =
       startY?: number
       origin?: BodyOrigin
     }
-  | { kind: 'pos-level'; id: string; level: PositionLevel; moved: boolean }
+  | {
+      kind: 'pos-level'
+      id: string
+      level: PositionLevel
+      moved: boolean
+      startX?: number
+      startY?: number
+    }
   | {
       kind: 'pos-entry'
       id: string
@@ -642,6 +649,7 @@ export const DrawingLayer = memo(function DrawingLayer({
       }
 
       if (drag.kind === 'vline') {
+        if (!drawingDragPassedThreshold(drag, event)) return
         drag.moved = true
         const current = drawingById(drag.id)
         const time = magnetPointAt(x, y)?.time ?? coords.xToTime(x)
@@ -653,6 +661,7 @@ export const DrawingLayer = memo(function DrawingLayer({
       if (price == null) return
 
       if (drag.kind === 'hline') {
+        if (!drawingDragPassedThreshold(drag, event)) return
         drag.moved = true
         const current = drawingById(drag.id)
         const snapped = magnetPointAt(x, y)
@@ -672,6 +681,7 @@ export const DrawingLayer = memo(function DrawingLayer({
       }
 
       if (drag.kind === 'pos-level') {
+        if (!drawingDragPassedThreshold(drag, event)) return
         const current = drawingById(drag.id)
         if (!current || !isPositionDrawing(current)) return
         if (!isValidPositionLevel(current.type, drag.level, current.entry, price)) return
@@ -741,9 +751,13 @@ export const DrawingLayer = memo(function DrawingLayer({
           if (drag.origin) publishBodyShift(drag.origin, timeSec, price)
           return
         }
-        if (current.type !== 'rect') return
+        // Resize from the drawing as it was at drag start: the opposite corner stays fixed
+        // even after the pointer crosses it (the draft's corners swap roles then).
+        const start = stores.drawings.getState().drawings.find((d) => d.id === drag.id)
+        const base = start?.type === 'rect' ? start : current
+        if (base.type !== 'rect') return
         publishDraft(
-          updateRectHandle(current, drag.handle, magnetPointAt(x, y) ?? { time: timeSec, price })
+          updateRectHandle(base, drag.handle, magnetPointAt(x, y) ?? { time: timeSec, price })
         )
         return
       }
@@ -794,12 +808,14 @@ export const DrawingLayer = memo(function DrawingLayer({
               setDrawTool(drag.tool)
             }
           }
-        } else if (!(drag.tool === 'fibchannel' && stores.drawings.getState().pendingTrend)) {
-          setDrawTool(drag.tool)
         }
-        haircross.apply(null)
-        hoverRef.current = null
-        setHover(null)
+        // A click without a drag keeps the first point: the next click finishes the
+        // drawing (click-move-click), and the rubber band follows the pointer meanwhile.
+        if (drag.moved) {
+          haircross.apply(null)
+          hoverRef.current = null
+          setHover(null)
+        }
       }
 
       if (drag?.kind === 'pos-place') {
@@ -910,11 +926,15 @@ export const DrawingLayer = memo(function DrawingLayer({
     const point = pointerAtEvent(event)
     if (!point) return
     event.preventDefault()
-    if (drawTool === 'fibchannel') {
-      addFibChannelPoint(point)
-      if (stores.drawings.getState().drawTool !== 'fibchannel') return
-    } else {
-      addTwoPoint(point)
+    if (drawTool === 'fibchannel') addFibChannelPoint(point)
+    else addTwoPoint(point)
+    // That click finished the drawing (the tool went back to select): no drag to track.
+    if (stores.drawings.getState().drawTool !== drawTool) {
+      suppressFollowingClick()
+      haircross.apply(null)
+      hoverRef.current = null
+      setHover(null)
+      return
     }
     dragRef.current = {
       kind: 'place-two',
@@ -984,7 +1004,10 @@ export const DrawingLayer = memo(function DrawingLayer({
         next.kind === 'fibchannel' ||
         next.kind === 'vp' ||
         next.kind === 'rect' ||
-        next.kind === 'pos'
+        next.kind === 'pos' ||
+        next.kind === 'hline' ||
+        next.kind === 'vline' ||
+        next.kind === 'pos-level'
       ) {
         drag = { ...next, id, startX: event.clientX, startY: event.clientY }
       } else {
