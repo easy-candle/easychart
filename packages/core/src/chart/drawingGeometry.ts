@@ -1,4 +1,5 @@
 import { alignTimeToInterval } from '../timeframes'
+import type { VolumeProfileSettings } from './volumeProfile'
 
 export const DRAW_TOOLS = [
   'select',
@@ -9,7 +10,9 @@ export const DRAW_TOOLS = [
   'fibchannel',
   'rect',
   'long',
-  'short'
+  'short',
+  'vpfixed',
+  'vpanchored'
 ] as const
 export type DrawTool = (typeof DRAW_TOOLS)[number]
 
@@ -94,6 +97,29 @@ export type PositionDrawing = {
   span: number
   style?: DrawingStyle
 }
+/** Volume profile over the bars between two times. Prices only place the handles. */
+export type FixedVolumeProfileDrawing = {
+  id: string
+  type: 'vpfixed'
+  t1: number
+  p1: number
+  t2: number
+  p2: number
+  style?: DrawingStyle
+  /** Profile inputs; undefined uses the tool defaults. */
+  vp?: VolumeProfileSettings
+}
+/** Volume profile from an anchor bar to the latest bar. `price` only places the handle. */
+export type AnchoredVolumeProfileDrawing = {
+  id: string
+  type: 'vpanchored'
+  t: number
+  price: number
+  style?: DrawingStyle
+  /** Profile inputs; undefined uses the tool defaults. */
+  vp?: VolumeProfileSettings
+}
+export type VolumeProfileDrawing = FixedVolumeProfileDrawing | AnchoredVolumeProfileDrawing
 export type Drawing =
   | HLineDrawing
   | VLineDrawing
@@ -102,8 +128,10 @@ export type Drawing =
   | FibChannelDrawing
   | RectDrawing
   | PositionDrawing
-export type TwoPointDrawing = TrendDrawing | FibDrawing | RectDrawing
-export type TwoPointTool = 'trendline' | 'fib' | 'rect'
+  | FixedVolumeProfileDrawing
+  | AnchoredVolumeProfileDrawing
+export type TwoPointDrawing = TrendDrawing | FibDrawing | RectDrawing | FixedVolumeProfileDrawing
+export type TwoPointTool = 'trendline' | 'fib' | 'rect' | 'vpfixed'
 export type ThreePointTool = 'fibchannel'
 export type PositionTool = 'long' | 'short'
 export type PositionLevel = 'target' | 'stop'
@@ -189,7 +217,11 @@ export function isDrawTool(value: unknown): value is DrawTool {
 }
 
 export function isTwoPointTool(tool: DrawTool): tool is TwoPointTool {
-  return tool === 'trendline' || tool === 'fib' || tool === 'rect'
+  return tool === 'trendline' || tool === 'fib' || tool === 'rect' || tool === 'vpfixed'
+}
+
+export function isVolumeProfileDrawing(drawing: Drawing): drawing is VolumeProfileDrawing {
+  return drawing.type === 'vpfixed' || drawing.type === 'vpanchored'
 }
 
 export function isThreePointTool(tool: DrawTool): tool is ThreePointTool {
@@ -373,6 +405,9 @@ export function mapDrawingAnchors(
   if (drawing.type === 'vline') {
     return { ...drawing, time: mapTime(drawing.time) }
   }
+  if (drawing.type === 'vpanchored') {
+    return { ...drawing, t: mapTime(drawing.t), price: drawing.price + dPrice }
+  }
   if (isPositionDrawing(drawing)) {
     return {
       ...drawing,
@@ -411,6 +446,9 @@ export function remapDrawingTimes(drawing: Drawing, intervalSec: number): Drawin
   if (drawing.type === 'vline') {
     return { ...drawing, time: alignTimeToInterval(drawing.time, intervalSec) }
   }
+  if (drawing.type === 'vpanchored') {
+    return { ...drawing, t: alignTimeToInterval(drawing.t, intervalSec) }
+  }
   if (isPositionDrawing(drawing)) {
     return { ...drawing, t: alignTimeToInterval(drawing.t, intervalSec) }
   }
@@ -429,7 +467,7 @@ export function remapDrawingTimes(drawing: Drawing, intervalSec: number): Drawin
   }
 }
 
-export function updateTwoPointEndpoint<T extends TrendDrawing | FibDrawing>(
+export function updateTwoPointEndpoint<T extends TrendDrawing | FibDrawing | FixedVolumeProfileDrawing>(
   drawing: T,
   end: Endpoint,
   point: TrendPoint

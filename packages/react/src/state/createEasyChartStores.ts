@@ -4,6 +4,7 @@ import { createChartSettingsStore, type ChartSettingsState } from './chartSettin
 import {
   createDrawingSettingsStore,
   toolDefaultFibLevels,
+  toolDefaultVolumeProfile,
   toolDefaultStyle,
   type DrawingSettingsState
 } from './drawingSettings'
@@ -58,6 +59,7 @@ export function createEasyChartStores(options: CreateEasyChartStoresOptions = {}
       createDrawingsStore({
         defaultStyle: (tool) => toolDefaultStyle(drawingSettings.getState(), tool),
         defaultFibLevels: () => toolDefaultFibLevels(drawingSettings.getState()),
+        defaultVolumeProfile: () => toolDefaultVolumeProfile(drawingSettings.getState()),
         isLocked: options.isDrawingLocked
       })
   }

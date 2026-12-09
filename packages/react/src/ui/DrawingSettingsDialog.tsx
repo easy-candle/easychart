@@ -18,6 +18,7 @@ import {
   type WidgetFieldKey
 } from '../index'
 import { ColorPickerPopup } from './OpacityColorField'
+import { VolumeProfileSettingsEditor } from './VolumeProfileSettingsEditor'
 import type { DrawingToolType } from '@easy-candle/easychart-core/chart/drawingGeometry'
 
 const TOOL_LABELS: Record<DrawingToolType, string> = {
@@ -28,7 +29,9 @@ const TOOL_LABELS: Record<DrawingToolType, string> = {
   fibchannel: 'Fib ch.',
   rect: 'Rect',
   long: 'Long',
-  short: 'Short'
+  short: 'Short',
+  vpfixed: 'Fixed VP',
+  vpanchored: 'Anchored VP'
 }
 
 const LINE_STYLE_OPTIONS = [
@@ -312,11 +315,15 @@ export default function DrawingSettingsDialog(): ReactElement | null {
   const fibLevelDefaults = useDrawingSettings((s) => s.fibLevels)
   const setFibLevels = useDrawingSettings((s) => s.setFibLevels)
   const resetFibLevels = useDrawingSettings((s) => s.resetFibLevels)
+  const volumeProfileDefaults = useDrawingSettings((s) => s.volumeProfile)
+  const setVolumeProfileDefaults = useDrawingSettings((s) => s.setVolumeProfileDefaults)
+  const resetVolumeProfileDefaults = useDrawingSettings((s) => s.resetVolumeProfileDefaults)
 
   const drawings = useDrawings((s) => s.drawings)
   const selectedDrawingId = useDrawings((s) => s.selectedDrawingId)
   const updateDrawingStyle = useDrawings((s) => s.updateDrawingStyle)
   const updateDrawingLevels = useDrawings((s) => s.updateDrawingLevels)
+  const updateVolumeProfileSettings = useDrawings((s) => s.updateVolumeProfileSettings)
 
   const [activeTool, setActiveTool] = useState<DrawingToolType>('trendline')
   const [saveAsOpen, setSaveAsOpen] = useState(false)
@@ -381,6 +388,19 @@ export default function DrawingSettingsDialog(): ReactElement | null {
       setFibLevels(next)
     }
   }
+
+  const isVolumeProfileTool = activeTool === 'vpfixed' || activeTool === 'vpanchored'
+  const editingVpDrawing =
+    source === 'widget' &&
+    (selectedDrawing?.type === 'vpfixed' || selectedDrawing?.type === 'vpanchored')
+      ? selectedDrawing
+      : null
+  const vpSettings = editingVpDrawing?.vp ?? volumeProfileDefaults
+  const onVpChange = (patch: Parameters<typeof setVolumeProfileDefaults>[0]): void => {
+    if (editingVpDrawing) updateVolumeProfileSettings(editingVpDrawing.id, patch)
+    else setVolumeProfileDefaults(patch)
+  }
+  const showFill = activeTool === 'rect' || activeTool === 'vpfixed'
 
   function applyPreset(presetId: string): void {
     restorePreset(activeTool, presetId)
@@ -461,7 +481,7 @@ export default function DrawingSettingsDialog(): ReactElement | null {
             <StyleControls
               style={defaultStyle}
               showZoneColors={activeTool === 'long' || activeTool === 'short'}
-              showFillColor={activeTool === 'rect'}
+              showFillColor={showFill}
               onChange={(patch) => setToolDefault(activeTool, patch)}
             />
             <button
@@ -478,7 +498,7 @@ export default function DrawingSettingsDialog(): ReactElement | null {
               <StyleControls
                 style={selectedStyle}
                 showZoneColors={activeTool === 'long' || activeTool === 'short'}
-                showFillColor={activeTool === 'rect'}
+                showFillColor={showFill}
                 onChange={(patch) => updateDrawingStyle(selectedDrawing.id, patch)}
               />
               <button
@@ -492,6 +512,9 @@ export default function DrawingSettingsDialog(): ReactElement | null {
                     tpColor: defaultStyle.tpColor,
                     slColor: defaultStyle.slColor
                   })
+                  if (selectedDrawing.type === 'vpfixed' || selectedDrawing.type === 'vpanchored') {
+                    updateVolumeProfileSettings(selectedDrawing.id, { ...volumeProfileDefaults })
+                  }
                   if (selectedDrawing.type === 'fib' || selectedDrawing.type === 'fibchannel') {
                     updateDrawingLevels(
                       selectedDrawing.id,
@@ -530,6 +553,28 @@ export default function DrawingSettingsDialog(): ReactElement | null {
             </Section>
           )}
 
+          {isVolumeProfileTool && (
+            <Section
+              title="Volume profile"
+              hint={
+                editingVpDrawing
+                  ? 'Overrides this drawing only'
+                  : 'Used by new profiles · style color draws the POC'
+              }
+            >
+              <VolumeProfileSettingsEditor settings={vpSettings} onChange={onVpChange} />
+              {!editingVpDrawing && (
+                <button
+                  type="button"
+                  onClick={resetVolumeProfileDefaults}
+                  className="mt-1.5 text-[11px] text-zinc-500 underline-offset-2 hover:text-zinc-300 hover:underline"
+                >
+                  Reset profile inputs
+                </button>
+              )}
+            </Section>
+          )}
+
           <Section title="Floating widget" hint="Controls shown in the compact widget">
             <div className="flex flex-wrap gap-x-4 gap-y-2">
               {(
@@ -537,7 +582,7 @@ export default function DrawingSettingsDialog(): ReactElement | null {
                   { key: 'color', label: 'Color' },
                   { key: 'lineWidth', label: 'Width' },
                   { key: 'lineStyle', label: 'Line style' },
-                  ...(activeTool === 'rect'
+                  ...(showFill
                     ? [{ key: 'fillColor' as const, label: 'Background' }]
                     : []),
                   ...(activeTool === 'long' || activeTool === 'short'

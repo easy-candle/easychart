@@ -34,6 +34,8 @@ export type DrawingValues =
       /** reward / risk; null when either side is missing or risk is not positive. */
       riskReward: number | null
     }
+  /** Time span the profile covers. `to` is null for an anchored profile (open to the latest bar). */
+  | { type: 'vpfixed' | 'vpanchored'; from: number; to: number | null }
 
 export type DrawingValueOptions = {
   /** Levels for fib drawings without their own. Defaults to the standard set. */
@@ -92,6 +94,14 @@ export function drawingValues(drawing: Drawing, options: DrawingValueOptions = {
       const riskReward = risk != null && reward != null && risk > 0 ? reward / risk : null
       return { type: drawing.type, entry: drawing.entry, target, stop, risk, reward, riskReward }
     }
+    case 'vpfixed':
+      return {
+        type: 'vpfixed',
+        from: Math.min(drawing.t1, drawing.t2),
+        to: Math.max(drawing.t1, drawing.t2)
+      }
+    case 'vpanchored':
+      return { type: 'vpanchored', from: drawing.t, to: null }
   }
 }
 

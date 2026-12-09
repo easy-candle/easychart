@@ -9,6 +9,11 @@ import {
   type FibLevelConfig
 } from '@easy-candle/easychart-core/chart/drawingGeometry'
 import { DEFAULT_FILL_OPACITY, sanitizeCssColor, withAlpha } from '@easy-candle/easychart-core/cssColor'
+import {
+  DEFAULT_VOLUME_PROFILE_SETTINGS,
+  sanitizeVolumeProfileSettings,
+  type VolumeProfileSettings
+} from '@easy-candle/easychart-core/chart/volumeProfile'
 import { STORAGE_KEYS, type EasyChartStorage } from '../storage'
 
 export const DRAWING_TOOL_TYPES: readonly DrawingToolType[] = [
@@ -19,7 +24,9 @@ export const DRAWING_TOOL_TYPES: readonly DrawingToolType[] = [
   'fibchannel',
   'rect',
   'long',
-  'short'
+  'short',
+  'vpfixed',
+  'vpanchored'
 ]
 
 export const DRAWING_PRESET_NAME_MAX_LENGTH = 48
@@ -47,7 +54,10 @@ export const DEFAULT_TOOL_DEFAULTS: Record<DrawingToolType, DrawingStyle> = {
   fibchannel: { ...DEFAULT_DRAWING_STYLE },
   rect: { ...DEFAULT_DRAWING_STYLE },
   long: { ...DEFAULT_DRAWING_STYLE, color: '#10B981' },
-  short: { ...DEFAULT_DRAWING_STYLE, color: '#F23645' }
+  short: { ...DEFAULT_DRAWING_STYLE, color: '#F23645' },
+  // Volume profiles: color/width/style draw the POC line, fill shades the fixed range.
+  vpfixed: { ...DEFAULT_DRAWING_STYLE, color: '#FF5252', lineWidth: 2, fillColor: 'rgba(41, 98, 255, 0.06)' },
+  vpanchored: { ...DEFAULT_DRAWING_STYLE, color: '#FF5252', lineWidth: 2, fillColor: 'rgba(41, 98, 255, 0.06)' }
 }
 
 export type WidgetFieldKey =
@@ -76,7 +86,9 @@ export const DEFAULT_WIDGET_FIELDS: Record<DrawingToolType, WidgetFieldSet> = {
   fibchannel: { ...LINE_FIELDS },
   rect: { ...LINE_FIELDS, fillColor: true },
   long: { ...LINE_FIELDS, tpColor: true, slColor: true },
-  short: { ...LINE_FIELDS, tpColor: true, slColor: true }
+  short: { ...LINE_FIELDS, tpColor: true, slColor: true },
+  vpfixed: { ...LINE_FIELDS, fillColor: true },
+  vpanchored: { ...LINE_FIELDS }
 }
 
 export type DrawingPreset = DrawingStyle & {
@@ -95,6 +107,8 @@ export type PersistedDrawingSettings = {
   fibLevels: FibLevelConfig[]
   /** Snap drawing start/end points to the candle high or low under the pointer. */
   magnetMode: boolean
+  /** Inputs for new volume profile drawings. */
+  volumeProfile: VolumeProfileSettings
 }
 
 export type DrawingDialogSource = 'toolbar' | 'widget'
@@ -111,6 +125,8 @@ export type DrawingSettingsState = PersistedDrawingSettings & {
   resetToolDefaults: (tool: DrawingToolType) => void
   setFibLevels: (levels: FibLevelConfig[]) => void
   resetFibLevels: () => void
+  setVolumeProfileDefaults: (patch: Partial<VolumeProfileSettings>) => void
+  resetVolumeProfileDefaults: () => void
   setDrawingDialogOpen: (open: boolean, source?: DrawingDialogSource) => void
   toggleMagnetMode: () => void
 }
@@ -260,7 +276,8 @@ function emptySettings(): PersistedDrawingSettings {
     presets: emptyPresets(),
     widgetFields: cloneWidgetFields(),
     fibLevels: cloneFibLevels(DEFAULT_FIB_LEVELS),
-    magnetMode: false
+    magnetMode: false,
+    volumeProfile: { ...DEFAULT_VOLUME_PROFILE_SETTINGS }
   }
 }
 
@@ -274,7 +291,8 @@ export function parseDrawingSettings(raw: unknown): PersistedDrawingSettings {
     presets: sanitizePresets(rec.presets),
     widgetFields: sanitizeWidgetFields(rec.widgetFields),
     fibLevels: loadedFibLevels.length > 0 ? loadedFibLevels : cloneFibLevels(DEFAULT_FIB_LEVELS),
-    magnetMode: rec.magnetMode === true
+    magnetMode: rec.magnetMode === true,
+    volumeProfile: sanitizeVolumeProfileSettings(rec.volumeProfile)
   }
 }
 
@@ -297,8 +315,8 @@ export function createDrawingSettingsStore(
 
   return createStore<DrawingSettingsState>((set, get) => {
     const persistLive = (): void => {
-      const { toolDefaults, presets, widgetFields, fibLevels, magnetMode } = get()
-      storage.save(key, { toolDefaults, presets, widgetFields, fibLevels, magnetMode })
+      const { toolDefaults, presets, widgetFields, fibLevels, magnetMode, volumeProfile } = get()
+      storage.save(key, { toolDefaults, presets, widgetFields, fibLevels, magnetMode, volumeProfile })
     }
 
     return {
@@ -374,6 +392,16 @@ export function createDrawingSettingsStore(
         persistLive()
       },
 
+      setVolumeProfileDefaults(patch) {
+        set({ volumeProfile: sanitizeVolumeProfileSettings({ ...get().volumeProfile, ...patch }) })
+        persistLive()
+      },
+
+      resetVolumeProfileDefaults() {
+        set({ volumeProfile: { ...DEFAULT_VOLUME_PROFILE_SETTINGS } })
+        persistLive()
+      },
+
       setDrawingDialogOpen(open, source) {
         set({
           drawingDialogOpen: open,
@@ -397,4 +425,9 @@ export function toolDefaultStyle(state: PersistedDrawingSettings, tool: DrawingT
 /** Clone of the stored default Fibonacci level set used by newly drawn fibs. */
 export function toolDefaultFibLevels(state: PersistedDrawingSettings): FibLevelConfig[] {
   return cloneFibLevels(state.fibLevels)
+}
+
+/** Clone of the stored volume profile inputs used by newly drawn profiles. */
+export function toolDefaultVolumeProfile(state: PersistedDrawingSettings): VolumeProfileSettings {
+  return { ...state.volumeProfile }
 }

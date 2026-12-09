@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { memoryStorage } from '../storage'
-import { createDrawingSettingsStore, DEFAULT_TOOL_DEFAULTS, toolDefaultStyle } from './drawingSettings'
+import { DEFAULT_VOLUME_PROFILE_SETTINGS } from '@easy-candle/easychart-core/chart/volumeProfile'
+import {
+  createDrawingSettingsStore,
+  DEFAULT_TOOL_DEFAULTS,
+  toolDefaultStyle,
+  toolDefaultVolumeProfile
+} from './drawingSettings'
 import { createDrawingsStore, type DrawingsSliceOptions } from './drawings'
 
 function options(overrides: Partial<DrawingsSliceOptions> = {}): DrawingsSliceOptions {
@@ -71,5 +77,67 @@ describe('createDrawingsStore', () => {
     )
     store.getState().addHorizontalLine(1)
     expect(store.getState().drawings[0].style?.color).toBe('#123456')
+  })
+})
+
+describe('volume profile drawings', () => {
+  it('places a fixed range profile over two clicks with default inputs', () => {
+    const store = createDrawingsStore(
+      options({ defaultVolumeProfile: () => ({ ...DEFAULT_VOLUME_PROFILE_SETTINGS, rowSize: 40 }) })
+    )
+    store.getState().setDrawTool('vpfixed')
+    store.getState().addTwoPoint({ time: 100, price: 1 })
+    store.getState().addTwoPoint({ time: 500, price: 2 })
+    expect(store.getState().drawings[0]).toMatchObject({
+      type: 'vpfixed',
+      t1: 100,
+      t2: 500,
+      vp: { rowSize: 40 }
+    })
+    store.getState().updateTwoPointEndpoint('d-1', 'end', { time: 900, price: 3 })
+    expect(store.getState().drawings[0]).toMatchObject({ t2: 900, p2: 3 })
+  })
+
+  it('places an anchored profile on one click only with its tool active', () => {
+    const store = createDrawingsStore(options())
+    store.getState().addAnchoredVolumeProfile({ time: 100, price: 1 })
+    expect(store.getState().drawings).toHaveLength(0)
+    store.getState().setDrawTool('vpanchored')
+    store.getState().addAnchoredVolumeProfile({ time: 100, price: 1 })
+    expect(store.getState().drawings[0]).toMatchObject({
+      type: 'vpanchored',
+      t: 100,
+      price: 1,
+      vp: { rowSize: DEFAULT_VOLUME_PROFILE_SETTINGS.rowSize }
+    })
+    expect(store.getState().drawTool).toBe('select')
+    store.getState().updateVolumeProfileAnchor('d-1', { time: 200, price: 5 })
+    expect(store.getState().drawings[0]).toMatchObject({ t: 200, price: 5 })
+  })
+
+  it('patches and sanitizes profile inputs', () => {
+    const store = createDrawingsStore(options())
+    store.getState().setDrawTool('vpanchored')
+    store.getState().addAnchoredVolumeProfile({ time: 100, price: 1 })
+    store.getState().updateVolumeProfileSettings('d-1', { valueAreaPct: 250, volumeMode: 'delta' })
+    expect(store.getState().drawings[0]).toMatchObject({ vp: { valueAreaPct: 100, volumeMode: 'delta' } })
+  })
+
+  it('fills missing inputs on insert', () => {
+    const store = createDrawingsStore(options())
+    store.getState().insertDrawing({ type: 'vpanchored', t: 1, price: 2 })
+    expect(store.getState().drawings[0]).toMatchObject({ vp: { valueAreaPct: 70 } })
+  })
+})
+
+describe('volume profile defaults in drawing settings', () => {
+  it('persists and resets the default inputs', () => {
+    const storage = memoryStorage()
+    const settings = createDrawingSettingsStore(storage)
+    settings.getState().setVolumeProfileDefaults({ rowSize: 60, placement: 'right' })
+    const reloaded = createDrawingSettingsStore(storage)
+    expect(toolDefaultVolumeProfile(reloaded.getState())).toMatchObject({ rowSize: 60, placement: 'right' })
+    reloaded.getState().resetVolumeProfileDefaults()
+    expect(reloaded.getState().volumeProfile).toEqual(DEFAULT_VOLUME_PROFILE_SETTINGS)
   })
 })

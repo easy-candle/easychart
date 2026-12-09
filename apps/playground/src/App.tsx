@@ -24,7 +24,17 @@ const EVENT_TYPES: EasyChartEventType[] = [
   'replayBar'
 ]
 
-const TOOLS: DrawTool[] = ['select', 'hline', 'trendline', 'fib', 'rect', 'long', 'short']
+const TOOLS: DrawTool[] = [
+  'select',
+  'hline',
+  'trendline',
+  'fib',
+  'rect',
+  'long',
+  'short',
+  'vpfixed',
+  'vpanchored'
+]
 
 const storage = localStorageAdapter('easychart-playground:')
 

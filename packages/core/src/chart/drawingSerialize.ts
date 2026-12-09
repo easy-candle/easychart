@@ -4,6 +4,13 @@ import {
   type DrawingStyle,
   type FibLevelConfig
 } from './drawingGeometry'
+import { sanitizeVolumeProfileSettings, type VolumeProfileSettings } from './volumeProfile'
+
+/** Profile inputs from untrusted JSON; undefined when absent. */
+export function parseVolumeProfileSettings(raw: unknown): VolumeProfileSettings | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  return sanitizeVolumeProfileSettings(raw)
+}
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
@@ -114,6 +121,32 @@ export function parseDrawing(raw: unknown): Drawing | null {
         span: isFiniteNumber(rec.span) ? rec.span : POSITION_SPAN_DEFAULT,
         ...withStyle
       }
+    case 'vpfixed': {
+      if (!hasTwoPoints) return null
+      const vp = parseVolumeProfileSettings(rec.vp)
+      return {
+        id: rec.id,
+        type: 'vpfixed',
+        t1: rec.t1 as number,
+        p1: rec.p1 as number,
+        t2: rec.t2 as number,
+        p2: rec.p2 as number,
+        ...withStyle,
+        ...(vp ? { vp } : {})
+      }
+    }
+    case 'vpanchored': {
+      if (!isFiniteNumber(rec.t) || !isFiniteNumber(rec.price)) return null
+      const vp = parseVolumeProfileSettings(rec.vp)
+      return {
+        id: rec.id,
+        type: 'vpanchored',
+        t: rec.t,
+        price: rec.price,
+        ...withStyle,
+        ...(vp ? { vp } : {})
+      }
+    }
     default:
       return null
   }

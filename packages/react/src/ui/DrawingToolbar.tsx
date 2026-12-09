@@ -4,7 +4,9 @@ import DrawingToolIcon from './DrawingToolIcon'
 import IconButton from './IconButton'
 import { useDrawings, useDrawingSettings } from '../index'
 import {
+  ANCHORED_VOLUME_PROFILE_ICON,
   FIB_CHANNEL_ICON,
+  FIXED_VOLUME_PROFILE_ICON,
   FIBONACCI_ICON,
   HLINE_ICON,
   LONG_ICON,
@@ -127,6 +129,27 @@ export default memo(function DrawingToolbar({ disabled = false }: DrawingToolbar
         onClick={() => setDrawTool('short')}
       >
         <DrawingToolIcon svg={SHORT_ICON} className="w-6 h-6" />
+      </IconButton>
+      <div className="my-1 h-px w-7 bg-zinc-800" aria-hidden />
+      <IconButton
+        variant="ghost"
+        tooltip="Fixed range volume profile"
+        tooltipSide="right"
+        active={drawTool === 'vpfixed'}
+        disabled={disabled}
+        onClick={() => setDrawTool('vpfixed')}
+      >
+        <DrawingToolIcon svg={FIXED_VOLUME_PROFILE_ICON} className="w-6 h-6" />
+      </IconButton>
+      <IconButton
+        variant="ghost"
+        tooltip="Anchored volume profile"
+        tooltipSide="right"
+        active={drawTool === 'vpanchored'}
+        disabled={disabled}
+        onClick={() => setDrawTool('vpanchored')}
+      >
+        <DrawingToolIcon svg={ANCHORED_VOLUME_PROFILE_ICON} className="w-6 h-6" />
       </IconButton>
       <div className="my-1 h-px w-7 bg-zinc-800" aria-hidden />
       <IconButton

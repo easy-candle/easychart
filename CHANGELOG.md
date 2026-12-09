@@ -5,6 +5,13 @@ Versions follow [Semantic Versioning](https://semver.org): within a major versio
 
 ## [Unreleased]
 
+## [1.1.0]
+
+- Volume profile drawing tools, like TradingView's: **Fixed Range** (`vpfixed`, two points) and **Anchored** (`vpanchored`, one anchor running to the latest bar). Each shows a histogram of up/down, total or delta volume by price, the POC, and the value area (VAH/VAL), with per-drawing settings: rows or ticks per row, value area %, width, left/right placement, colors and an extended POC.
+- `@easy-candle/easychart-core`: `computeVolumeProfile`, `volumeProfileSourceBars` (lower-timeframe bars and a replay playhead, with no lookahead), `sanitizeVolumeProfileSettings` and `DEFAULT_VOLUME_PROFILE_SETTINGS`. Drawings serialize, move and remap with the other tools.
+- `@easy-candle/easychart-react`: `VolumeProfileShape`; a `volumeProfileSource` prop on `DrawingLayer` so a host can supply 1m bars; store actions `addAnchoredVolumeProfile`, `updateVolumeProfileAnchor` and `updateVolumeProfileSettings`; persisted volume profile defaults; `useChartDataVersion()` so layers redraw on new candles.
+- UI: toolbar buttons for both tools, a Volume profile section in the drawing settings dialog (`VolumeProfileSettingsEditor`), and a background color in the style widget for the fixed range.
+
 ## [1.0.1]
 
 - Drawing tools no longer drop the next click after a drag. A cancelled click was leaving the placement guard set.

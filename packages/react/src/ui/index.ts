@@ -13,6 +13,7 @@ export { default as IndicatorsDropdown, type IndicatorsDropdownProps } from './I
 export { default as IndicatorStyleDialog } from './IndicatorStyleDialog'
 export { default as Kbd } from './Kbd'
 export { ColorPickerPopup, FillSwatch, OpacitySlider } from './OpacityColorField'
+export { VolumeProfileSettingsEditor } from './VolumeProfileSettingsEditor'
 export { default as SessionIndicatorOverlay } from './SessionIndicatorOverlay'
 export { default as SessionIndicatorSettings } from './SessionIndicatorSettings'
 export { default as Tooltip } from './Tooltip'

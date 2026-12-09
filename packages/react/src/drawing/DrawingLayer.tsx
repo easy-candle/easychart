@@ -17,6 +17,7 @@ import {
   isThreePointTool,
   isTwoPointTool,
   isValidPositionLevel,
+  isVolumeProfileDrawing,
   mapDrawingAnchors,
   mirrorPositionLevel,
   POSITION_SPAN_MAX,
@@ -58,6 +59,7 @@ import {
   TrendLineShape,
   VLineShape
 } from './DrawingShapes'
+import { VolumeProfileShape, type VolumeProfileHandle, type VolumeProfileSource } from './VolumeProfileShape'
 import { useDrawings, useDrawingSettings, useEasyChartStores } from '../EasyChartProvider'
 import type { WidgetFieldSet } from '../state/drawingSettings'
 import {
@@ -108,6 +110,15 @@ type DragState =
       kind: 'pos'
       id: string
       end: 'body'
+      moved: boolean
+      startX?: number
+      startY?: number
+      origin?: BodyOrigin
+    }
+  | {
+      kind: 'vp'
+      id: string
+      end: VolumeProfileHandle | 'body'
       moved: boolean
       startX?: number
       startY?: number
@@ -371,6 +382,8 @@ export type DrawingLayerProps = {
   renderPositionAccessory?: (ctx: PositionAccessoryContext) => ReactNode
   /** Rendered while a drawing is selected with the select tool. */
   renderSelectionWidget?: (ctx: SelectionWidgetContext) => ReactNode
+  /** Lower-timeframe bars for volume profiles. Without it they use the chart's bars. */
+  volumeProfileSource?: VolumeProfileSource
 }
 
 /** SVG drawing tools synced to the chart's pan and zoom. Must sit inside `<ChartLayers>`. */
@@ -378,7 +391,8 @@ export const DrawingLayer = memo(function DrawingLayer({
   disabled = false,
   suspended = false,
   renderPositionAccessory,
-  renderSelectionWidget
+  renderSelectionWidget,
+  volumeProfileSource
 }: DrawingLayerProps) {
   const { chart, theme, pricePrecision, intervalSeconds, candlesRef, currentCandleRef, coords } =
     useChartLayer()
@@ -393,6 +407,7 @@ export const DrawingLayer = memo(function DrawingLayer({
   const addTwoPoint = useDrawings((s) => s.addTwoPoint)
   const addFibChannelPoint = useDrawings((s) => s.addFibChannelPoint)
   const addPosition = useDrawings((s) => s.addPosition)
+  const addAnchoredVolumeProfile = useDrawings((s) => s.addAnchoredVolumeProfile)
   const updatePositionLevel = useDrawings((s) => s.updatePositionLevel)
   const cloneDrawing = useDrawings((s) => s.cloneDrawing)
   const replaceDrawing = useDrawings((s) => s.replaceDrawing)
@@ -403,6 +418,7 @@ export const DrawingLayer = memo(function DrawingLayer({
   const toolDefaults = useDrawingSettings((s) => s.toolDefaults)
   const widgetFields = useDrawingSettings((s) => s.widgetFields)
   const fibLevelDefaults = useDrawingSettings((s) => s.fibLevels)
+  const volumeProfileDefaults = useDrawingSettings((s) => s.volumeProfile)
   const setDrawingDialogOpen = useDrawingSettings((s) => s.setDrawingDialogOpen)
   const chrome = CHART_PALETTES[theme]
 
@@ -588,6 +604,7 @@ export const DrawingLayer = memo(function DrawingLayer({
     !suspended &&
     (drawTool === 'hline' ||
       drawTool === 'vline' ||
+      drawTool === 'vpanchored' ||
       isTwoPointTool(drawTool) ||
       isThreePointTool(drawTool) ||
       isPositionTool(drawTool))
@@ -609,7 +626,10 @@ export const DrawingLayer = memo(function DrawingLayer({
         drag.kind === 'hline' ||
         drag.kind === 'vline' ||
         drag.kind === 'pos-entry' ||
-        ((drag.kind === 'trend' || drag.kind === 'fib' || drag.kind === 'fibchannel') &&
+        ((drag.kind === 'trend' ||
+          drag.kind === 'fib' ||
+          drag.kind === 'fibchannel' ||
+          drag.kind === 'vp') &&
           drag.end !== 'body') ||
         (drag.kind === 'rect' && drag.handle !== 'body')
       const screen = snapHair ? magnetScreenAt(x, y) : { x, y }
@@ -735,6 +755,17 @@ export const DrawingLayer = memo(function DrawingLayer({
 
       const point: TrendPoint = magnetPointAt(x, y) ?? { time: timeSec, price }
 
+      if (drag.kind === 'vp') {
+        if (drag.end === 'anchor') {
+          if (current.type === 'vpanchored') {
+            publishDraft({ ...current, t: point.time, price: point.price })
+          }
+          return
+        }
+        if (current.type === 'vpfixed') publishDraft(updateTwoPointEndpoint(current, drag.end, point))
+        return
+      }
+
       if (drag.kind === 'fibchannel') {
         if (current.type !== 'fibchannel') return
         publishDraft(updateFibChannelHandle(current, drag.end, point))
@@ -834,9 +865,20 @@ export const DrawingLayer = memo(function DrawingLayer({
     if (!local || !isInPlotX(local.x, coords.plotSize().plotRight)) return
     if (coords.yToPrice(local.y) == null) return
 
-    if (drawTool !== 'hline' && drawTool !== 'vline' && !isPositionTool(drawTool)) return
+    if (
+      drawTool !== 'hline' &&
+      drawTool !== 'vline' &&
+      drawTool !== 'vpanchored' &&
+      !isPositionTool(drawTool)
+    ) {
+      return
+    }
     const point = magnetPointAt(local.x, local.y)
     if (!point) return
+    if (drawTool === 'vpanchored') {
+      addAnchoredVolumeProfile(point)
+      return
+    }
     if (isPositionTool(drawTool)) {
       addPosition(
         point,
@@ -914,6 +956,7 @@ export const DrawingLayer = memo(function DrawingLayer({
       ((next.kind === 'trend' ||
         next.kind === 'fib' ||
         next.kind === 'fibchannel' ||
+        next.kind === 'vp' ||
         next.kind === 'pos') &&
         next.end === 'body')
 
@@ -939,6 +982,7 @@ export const DrawingLayer = memo(function DrawingLayer({
         next.kind === 'trend' ||
         next.kind === 'fib' ||
         next.kind === 'fibchannel' ||
+        next.kind === 'vp' ||
         next.kind === 'rect' ||
         next.kind === 'pos'
       ) {
@@ -966,6 +1010,7 @@ export const DrawingLayer = memo(function DrawingLayer({
       case 'trend':
       case 'fib':
       case 'fibchannel':
+      case 'vp':
       case 'pos':
         setDraggingKey(`${drag.kind}:${drag.id}:${drag.end}`)
         break
@@ -1031,6 +1076,7 @@ export const DrawingLayer = memo(function DrawingLayer({
       return x == null ? null : { x, y: midY }
     }
     if (isPositionDrawing(drawing)) return coords.toXY(drawing.t, drawing.entry)
+    if (drawing.type === 'vpanchored') return coords.toXY(drawing.t, drawing.price)
     const a = coords.toXY(drawing.t1, drawing.p1)
     const b = coords.toXY(drawing.t2, drawing.p2)
     if (!a || !b) return null
@@ -1113,6 +1159,21 @@ export const DrawingLayer = memo(function DrawingLayer({
           height={plotBottom}
           midY={midY}
           onDrag={(e) => startDrag(e, { kind: 'vline', id: drawing.id, moved: false })}
+        />
+      )
+    }
+
+    if (isVolumeProfileDrawing(drawing)) {
+      return (
+        <VolumeProfileShape
+          key={drawing.id}
+          {...common}
+          drawing={drawing}
+          settings={drawing.vp ?? volumeProfileDefaults}
+          source={volumeProfileSource}
+          hintColor={chrome.hintText}
+          onDragHandle={(end, e) => startDrag(e, { kind: 'vp', id: drawing.id, end, moved: false })}
+          onDragBody={(e) => startDrag(e, { kind: 'vp', id: drawing.id, end: 'body', moved: false })}
         />
       )
     }
@@ -1358,6 +1419,24 @@ export const DrawingLayer = memo(function DrawingLayer({
         <g key="pending">
           {firstHandle}
           {rubberBand}
+        </g>
+      )
+    }
+
+    if (drawTool === 'vpfixed' && hover) {
+      return (
+        <g key="pending">
+          <rect
+            x={Math.min(a.x, hover.x)}
+            y={0}
+            width={Math.abs(hover.x - a.x)}
+            height={plotBottom}
+            fill={toolDefaults.vpfixed.fillColor ?? 'none'}
+            stroke={HANDLE_FILL}
+            strokeWidth={1}
+            strokeDasharray="4 3"
+          />
+          {firstHandle}
         </g>
       )
     }

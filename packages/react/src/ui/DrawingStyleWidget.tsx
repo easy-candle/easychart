@@ -107,7 +107,7 @@ export default memo(function DrawingStyleWidget({
 
   const hasControls =
     fields.color ||
-    (tool === 'rect' && fields.fillColor) ||
+    ((tool === 'rect' || tool === 'vpfixed') && fields.fillColor) ||
     fields.lineWidth ||
     fields.lineStyle ||
     (showZoneColors && (fields.tpColor || fields.slColor))
@@ -200,7 +200,7 @@ export default memo(function DrawingStyleWidget({
             />
           )}
 
-          {tool === 'rect' && fields.fillColor && (
+          {(tool === 'rect' || tool === 'vpfixed') && fields.fillColor && (
             <ColorPickerPopup
               label="Background"
               value={style.fillColor ?? withAlpha(style.color, DEFAULT_FILL_OPACITY)}

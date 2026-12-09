@@ -27,6 +27,11 @@ import {
   type TrendPoint
 } from '@easy-candle/easychart-core/chart/drawingGeometry'
 import { parseDrawing } from '@easy-candle/easychart-core/chart/drawingSerialize'
+import {
+  DEFAULT_VOLUME_PROFILE_SETTINGS,
+  sanitizeVolumeProfileSettings,
+  type VolumeProfileSettings
+} from '@easy-candle/easychart-core/chart/volumeProfile'
 
 export type DrawingsState = {
   drawTool: DrawTool
@@ -50,6 +55,12 @@ export type DrawingsActions = {
   addFibChannelPoint: (point: TrendPoint) => void
   updateFibChannelHandle: (id: string, handle: FibChannelHandle, point: TrendPoint) => void
   updateRectHandle: (id: string, handle: RectHandle, point: TrendPoint) => void
+  /** Place an anchored volume profile at `point` (the Anchored VP tool). */
+  addAnchoredVolumeProfile: (point: TrendPoint) => void
+  /** Move an anchored volume profile's anchor. */
+  updateVolumeProfileAnchor: (id: string, point: TrendPoint) => void
+  /** Patch a volume profile drawing's inputs. */
+  updateVolumeProfileSettings: (id: string, patch: Partial<VolumeProfileSettings>) => void
   addPosition: (point: TrendPoint, levels?: { target: number | null; stop: number | null }) => void
   updatePositionLevel: (id: string, level: PositionLevel, price: number) => void
   clearPositionLevel: (id: string, level: PositionLevel) => void
@@ -89,6 +100,8 @@ export type DrawingsSliceOptions = {
   defaultStyle: (tool: DrawingToolType) => DrawingStyle
   /** Level set for a new fib / fib channel. Must return a fresh array. */
   defaultFibLevels: () => FibLevelConfig[]
+  /** Inputs for a new volume profile. Must return a fresh object. Defaults to the built-in set. */
+  defaultVolumeProfile?: () => VolumeProfileSettings
   /** When true, edits are ignored (e.g. a finished replay). Selection still works. */
   isLocked?: () => boolean
   /** Id for a new drawing. Defaults to `d-1`, `d-2`, … per slice. */
@@ -123,6 +136,8 @@ export function createDrawingsSlice(
   options: DrawingsSliceOptions
 ): DrawingsSlice {
   const { defaultStyle, defaultFibLevels } = options
+  const defaultVolumeProfile =
+    options.defaultVolumeProfile ?? ((): VolumeProfileSettings => ({ ...DEFAULT_VOLUME_PROFILE_SETTINGS }))
   const isLocked = options.isLocked ?? (() => false)
   let seq = 0
   const generateId = options.nextId ?? (() => `d-${(seq += 1)}`)
@@ -207,7 +222,8 @@ export function createDrawingsSlice(
             t2: point.time,
             p2: point.price,
             style: defaultStyle(tool),
-            levels: tool === 'fib' ? defaultFibLevels() : undefined
+            levels: tool === 'fib' ? defaultFibLevels() : undefined,
+            vp: tool === 'vpfixed' ? defaultVolumeProfile() : undefined
           }
         ],
         selectedDrawingId: id
@@ -218,7 +234,7 @@ export function createDrawingsSlice(
       if (isLocked()) return
       if (!id || !isPoint(point)) return
       mapDrawings((d) => {
-        if ((d.type !== 'trendline' && d.type !== 'fib') || d.id !== id) return d
+        if ((d.type !== 'trendline' && d.type !== 'fib' && d.type !== 'vpfixed') || d.id !== id) return d
         return updateTwoPointEndpoint(d, end, point)
       })
     },
@@ -275,6 +291,46 @@ export function createDrawingsSlice(
       if (isLocked()) return
       if (!id || !isPoint(point)) return
       mapDrawings((d) => (d.type === 'rect' && d.id === id ? updateRectHandle(d, handle, point) : d))
+    },
+
+    addAnchoredVolumeProfile(point) {
+      if (isLocked()) return
+      if (get().drawTool !== 'vpanchored') return
+      if (!isPoint(point)) return
+      const id = nextId()
+      set((s) => ({
+        drawTool: 'select',
+        drawings: [
+          ...s.drawings,
+          {
+            id,
+            type: 'vpanchored',
+            t: point.time,
+            price: point.price,
+            style: defaultStyle('vpanchored'),
+            vp: defaultVolumeProfile()
+          }
+        ],
+        selectedDrawingId: id
+      }))
+    },
+
+    updateVolumeProfileAnchor(id, point) {
+      if (isLocked()) return
+      if (!id || !isPoint(point)) return
+      mapDrawings((d) =>
+        d.type === 'vpanchored' && d.id === id ? { ...d, t: point.time, price: point.price } : d
+      )
+    },
+
+    updateVolumeProfileSettings(id, patch) {
+      if (isLocked()) return
+      if (!id || !patch) return
+      mapDrawings((d) => {
+        if ((d.type !== 'vpfixed' && d.type !== 'vpanchored') || d.id !== id) return d
+        const base = d.vp ?? defaultVolumeProfile()
+        return { ...d, vp: sanitizeVolumeProfileSettings({ ...base, ...patch }, base) }
+      })
     },
 
     addPosition(point, levels) {
@@ -416,6 +472,9 @@ export function createDrawingsSlice(
       const drawing: Drawing = { ...parsed, style: parsed.style ?? defaultStyle(tool) }
       if ((drawing.type === 'fib' || drawing.type === 'fibchannel') && !drawing.levels) {
         drawing.levels = defaultFibLevels()
+      }
+      if ((drawing.type === 'vpfixed' || drawing.type === 'vpanchored') && !drawing.vp) {
+        drawing.vp = defaultVolumeProfile()
       }
       set((s) => ({ drawings: [...s.drawings, drawing] }))
       return id

@@ -23,3 +23,9 @@ export const SHORT_ICON =
 
 export const TRENDLINE_ICON =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"> <circle cx="5.5" cy="18.5" r="2" /> <circle cx="18.5" cy="5.5" r="2" /> <line x1="6.91" y1="17.09" x2="17.09" y2="6.91" /> </svg>'
+
+export const FIXED_VOLUME_PROFILE_ICON =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"> <line x1="4.5" y1="6.5" x2="4.5" y2="17.5" /> <line x1="19.5" y1="6.5" x2="19.5" y2="17.5" /> <circle cx="4.5" cy="4.5" r="2" /> <circle cx="19.5" cy="19.5" r="2" /> <line x1="7" y1="8" x2="11" y2="8" /> <line x1="7" y1="10.5" x2="15" y2="10.5" /> <line x1="7" y1="13" x2="17" y2="13" /> <line x1="7" y1="15.5" x2="12" y2="15.5" /> </svg>'
+
+export const ANCHORED_VOLUME_PROFILE_ICON =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"> <circle cx="4.5" cy="12" r="2" /> <line x1="4.5" y1="14" x2="4.5" y2="20" /> <line x1="4.5" y1="4" x2="4.5" y2="10" /> <line x1="8" y1="6" x2="13" y2="6" /> <line x1="8" y1="9.5" x2="17" y2="9.5" /> <line x1="8" y1="13" x2="20" y2="13" /> <line x1="8" y1="16.5" x2="15" y2="16.5" /> <line x1="8" y1="20" x2="11" y2="20" /> </svg>'

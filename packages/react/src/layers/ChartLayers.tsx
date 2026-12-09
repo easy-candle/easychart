@@ -76,6 +76,15 @@ export type ChartLayerContextValue = {
 }
 
 const ChartLayerContext = createContext<ChartLayerContextValue | null>(null)
+const ChartDataVersionContext = createContext(0)
+
+/**
+ * Bumps whenever the pane's bars or playhead change. Layers that compute from the
+ * data (not just the viewport) read it to re-render on new ticks.
+ */
+export function useChartDataVersion(): number {
+  return useContext(ChartDataVersionContext)
+}
 
 export function useChartLayer(): ChartLayerContextValue {
   const ctx = useContext(ChartLayerContext)
@@ -234,6 +243,11 @@ export function ChartLayers({
   const currentCandleRef = useRef(currentCandle)
   candlesRef.current = candles
   currentCandleRef.current = currentCandle
+  const dataSeqRef = useRef(0)
+  const dataVersion = useMemo(() => {
+    dataSeqRef.current += 1
+    return dataSeqRef.current
+  }, [candles, currentCandle])
 
   const intervalSeconds =
     TIMEFRAMES[timeframe || '']?.seconds ?? TIMEFRAMES[DEFAULT_TIMEFRAME].seconds
@@ -335,5 +349,9 @@ export function ChartLayers({
   }, [chart, series, theme, pricePrecision, intervalSeconds, version, registerContent, setPlacing])
 
   if (!value) return null
-  return <ChartLayerContext.Provider value={value}>{children}</ChartLayerContext.Provider>
+  return (
+    <ChartLayerContext.Provider value={value}>
+      <ChartDataVersionContext.Provider value={dataVersion}>{children}</ChartDataVersionContext.Provider>
+    </ChartLayerContext.Provider>
+  )
 }
