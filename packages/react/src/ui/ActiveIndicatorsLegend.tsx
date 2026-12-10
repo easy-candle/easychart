@@ -6,7 +6,9 @@ import { catalogIdOf, getIndicator, migrateActiveIndicatorIds, nextInstanceId } 
 import { sessionsActiveAt } from '@easy-candle/easychart-core/tradingSessions'
 import {
   commitIndicatorMigration,
+  legendListsId,
   removeIndicator,
+  useLegendPane,
   useChartSettings,
   useEasyChartStores,
   useExternalIndicators,
@@ -42,8 +44,11 @@ export default function ActiveIndicatorsLegend({ playheadTime, statusByInstance 
   const closeSessionSettings = useCallback(() => setSessionSettingsOpen(false), [])
   const closeStyle = useCallback(() => setStyleId(null), [])
   const listedIds = useMemo(() => migrateActiveIndicatorIds(activeIndicators).ids, [activeIndicators])
+  // Inside an EasyChart that also renders this as `paneLegend`, each pane lists its own studies.
+  const legendPane = useLegendPane()
 
   const rows = listedIds.flatMap((instanceId) => {
+    if (!legendListsId(legendPane, instanceId)) return []
     const definition = getIndicator(instanceId)
     return definition ? [{ instanceId, definition }] : []
   })

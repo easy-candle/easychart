@@ -49,6 +49,7 @@ import {
   toHeikinAshi,
   type ChartType
 } from '@easy-candle/easychart-core/chart/chartTypes'
+import { LegendPaneContext, PaneLegendSlots, type LegendPane } from './paneLegends'
 import { alignBandBars, BandFillPrimitive } from '@easy-candle/easychart-core/chart/bandFillPrimitive'
 import { BackgroundPrimitive } from '@easy-candle/easychart-core/chart/backgroundPrimitive'
 import { DotPlotPrimitive, type DotShape } from '@easy-candle/easychart-core/chart/dotPlotPrimitive'
@@ -285,6 +286,12 @@ export type EasyChartProps = {
   showOhlcLegend?: boolean
   /** Extra content under the OHLC legend (top-left). */
   legend?: ReactNode
+  /**
+   * Content rendered again at the top-left of each oscillator pane. With it, the legend
+   * content can read `useLegendPane()` to list only the studies of its own pane
+   * (`ActiveIndicatorsLegend` does). Without it, every study stays in `legend`.
+   */
+  paneLegend?: ReactNode
   /** Used only when no `<EasyChartProvider>` wraps the chart. */
   storage?: EasyChartStorage
   onChartReady?: (chart: IChartApi | null) => void
@@ -372,6 +379,7 @@ function EasyChartView({
   emptyMessage = 'No candles to display.',
   showOhlcLegend = true,
   legend,
+  paneLegend,
   onChartReady,
   onViewportChange,
   onPriceScaleWidthChange,
@@ -422,6 +430,16 @@ function EasyChartView({
     () => (externalOverlays?.length ? [...builtInOverlays, ...externalOverlays] : builtInOverlays),
     [builtInOverlays, externalOverlays]
   )
+  // Mirrors syncOverlays: each oscillator study gets the next pane, in overlay order.
+  const oscillatorIds = useMemo(
+    () =>
+      overlays.flatMap((overlay) => (overlay.type === 'study' && overlay.pane === 'oscillator' ? [overlay.id] : [])),
+    [overlays]
+  )
+  const legendPane = useMemo<LegendPane>(() => {
+    const paneById = new Map(oscillatorIds.map((id, index) => [id, index + 1]))
+    return { pane: 0, split: paneLegend != null, paneOf: (id) => paneById.get(id) ?? 0 }
+  }, [oscillatorIds, paneLegend != null])
   const indicatorStyles = useIndicatorStyles((s) => s.byId)
   const chartSettings = useChartSettings()
   const colorOverrides = useChartSettings((s) => s.colors)
@@ -1704,8 +1722,17 @@ function EasyChartView({
                   theme={theme}
                 />
               )}
-              {legend}
+              <LegendPaneContext.Provider value={legendPane}>{legend}</LegendPaneContext.Provider>
             </div>
+          )}
+          {paneLegend != null && oscillatorIds.length > 0 && containerRef.current && (
+            <PaneLegendSlots
+              chart={chartReady.chart}
+              container={containerRef.current}
+              oscillatorIds={oscillatorIds}
+              paneOf={legendPane.paneOf}
+              content={paneLegend}
+            />
           )}
           {smcScene && (
             <SmcOverlay

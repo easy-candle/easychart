@@ -5,6 +5,8 @@ Versions follow [Semantic Versioning](https://semver.org): within a major versio
 
 ## [Unreleased]
 
+- `EasyChart` takes a `paneLegend` prop, rendered at the top-left of each oscillator pane. `ActiveIndicatorsLegend` reads the new `useLegendPane()` there, so a study drawn in its own pane (RSI, MACD, a host script) shows its name, settings and remove buttons in that pane instead of the main chart's legend. Without `paneLegend` nothing changes.
+
 ## [1.2.0]
 
 - `externalOverlays` prop on `EasyChart`: the host passes studies it computes itself (for example user scripts) and they draw like built-in indicators, on the price pane or in their own pane.
