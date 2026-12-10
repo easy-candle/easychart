@@ -412,9 +412,44 @@ export function mergeIndicatorSettings(
   return settings
 }
 
+let externalIndicators: readonly StudyIndicatorDefinition[] = []
+const externalListeners = new Set<() => void>()
+
+/**
+ * Replace the host's own catalog entries (for example user scripts). They are listed, configured
+ * and styled like built-in studies, but the host computes them and passes the result in
+ * `externalOverlays`. Ids must not clash with built-in ids or contain `::`.
+ */
+export function setExternalIndicators(definitions: readonly StudyIndicatorDefinition[]): void {
+  externalIndicators = definitions.map((definition) => ({ ...definition, external: true }))
+  for (const listener of externalListeners) listener()
+}
+
+/** The host's catalog entries; the same array until `setExternalIndicators` is called again. */
+export function getExternalIndicators(): readonly StudyIndicatorDefinition[] {
+  return externalIndicators
+}
+
+export function subscribeExternalIndicators(listener: () => void): () => void {
+  externalListeners.add(listener)
+  return () => {
+    externalListeners.delete(listener)
+  }
+}
+
+/** Built-in and host catalog entries, for pickers. */
+export function catalogIndicators(): IndicatorDefinition[] {
+  return externalIndicators.length ? [...INDICATORS, ...externalIndicators] : INDICATORS
+}
+
 export function getIndicator(id: string): IndicatorDefinition | null {
   const catalogId = catalogIdOf(id)
-  return INDICATORS.find((entry) => entry.id === catalogId) ?? LEGACY_INDICATORS[catalogId] ?? null
+  return (
+    INDICATORS.find((entry) => entry.id === catalogId) ??
+    LEGACY_INDICATORS[catalogId] ??
+    externalIndicators.find((entry) => entry.id === catalogId) ??
+    null
+  )
 }
 
 /** Decides whether an indicator instance may run. `catalogId` has the `::n` instance suffix stripped. */
@@ -469,6 +504,7 @@ export function buildOverlays(
       continue
     }
     if (def.kind === 'study') {
+      if (def.external) continue
       const overlay = def.compute(candles, settings)
       if (!overlay.plots.some((plot) => plot.data.length > 0)) continue
       overlays.push({ ...overlay, id: instanceId })

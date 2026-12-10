@@ -1,4 +1,8 @@
-export { default as ActiveIndicatorsLegend, type ActiveIndicatorsLegendProps } from './ActiveIndicatorsLegend'
+export {
+  default as ActiveIndicatorsLegend,
+  type ActiveIndicatorsLegendProps,
+  type IndicatorStatus
+} from './ActiveIndicatorsLegend'
 export { default as DrawingSettingsDialog } from './DrawingSettingsDialog'
 export { default as DrawingStyleWidget } from './DrawingStyleWidget'
 export { default as DrawingToolbar, type DrawingToolbarProps } from './DrawingToolbar'

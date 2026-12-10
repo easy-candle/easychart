@@ -123,3 +123,39 @@ describe("allowedIndicatorIds", () => {
     expect(allowedIndicatorIds([], () => false)).toEqual([]);
   });
 });
+
+describe('external indicators', () => {
+  const definition = {
+    id: 'script:abc',
+    label: 'My script',
+    group: 'Scripts',
+    color: '#2962FF',
+    kind: 'study' as const,
+    pane: 'price' as const,
+    plots: [],
+    fills: [],
+    levels: [],
+    inputs: [{ key: 'Length', label: 'Length', type: 'number' as const, defaultValue: 14 }],
+    compute: () => {
+      throw new Error('the host computes external studies')
+    }
+  }
+
+  it('are found by instance id, listed in the catalog and skipped by buildOverlays', async () => {
+    const core = await import('./indicators')
+    let calls = 0
+    const unsubscribe = core.subscribeExternalIndicators(() => (calls += 1))
+    core.setExternalIndicators([definition])
+    expect(calls).toBe(1)
+    expect(core.getIndicator('script:abc::2')).toMatchObject({ label: 'My script', external: true })
+    expect(core.catalogIndicators().map((entry) => entry.id)).toContain('script:abc')
+    const candles = [{ time: 1, open: 1, high: 1, low: 1, close: 1 }]
+    expect(core.buildOverlays(candles, ['script:abc'])).toEqual([])
+    expect(core.mergeIndicatorSettings(core.getIndicator('script:abc')!, { Length: 20 })).toEqual({ Length: 20 })
+    core.setExternalIndicators([])
+    expect(core.getIndicator('script:abc')).toBeNull()
+    unsubscribe()
+    core.setExternalIndicators([])
+    expect(calls).toBe(2)
+  })
+})

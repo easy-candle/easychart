@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, Lock, X } from 'lucide-react'
 import {
-  INDICATORS,
+  catalogIndicators,
   catalogIdOf,
   migrateActiveIndicatorIds,
   type IndicatorGate
 } from '@easy-candle/easychart-core/indicators'
-import { toggleCatalogIndicator, useEasyChartStores, useIndicators } from '../index'
+import { toggleCatalogIndicator, useEasyChartStores, useExternalIndicators, useIndicators } from '../index'
 
 export type IndicatorLibraryDialogProps = {
   open: boolean
@@ -30,13 +30,15 @@ export default function IndicatorLibraryDialog({
   const [group, setGroup] = useState('All')
   const searchRef = useRef<HTMLInputElement>(null)
 
+  const external = useExternalIndicators()
+  const catalog = useMemo(() => catalogIndicators(), [external])
   const groups = ['All']
-  for (const indicator of INDICATORS) {
+  for (const indicator of catalog) {
     if (!groups.includes(indicator.group)) groups.push(indicator.group)
   }
 
   const needle = query.trim().toLowerCase()
-  const rows = INDICATORS.filter((indicator) => {
+  const rows = catalog.filter((indicator) => {
     if (group !== 'All' && indicator.group !== group) return false
     if (!needle) return true
     return indicator.label.toLowerCase().includes(needle)

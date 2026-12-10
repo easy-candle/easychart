@@ -1,3 +1,9 @@
+import { useSyncExternalStore } from 'react'
+import {
+  getExternalIndicators,
+  subscribeExternalIndicators
+} from '@easy-candle/easychart-core/indicators'
+import type { StudyIndicatorDefinition } from '@easy-candle/easychart-core/indicators/studyTypes'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import { catalogIdOf, getIndicator, migrateActiveIndicatorIds } from '@easy-candle/easychart-core/indicators'
 import type { IndicatorInputState } from './indicatorInputs'
@@ -74,4 +80,12 @@ export function removeIndicator(
   commitIndicatorMigration(indicators, inputs)
   const { activeIndicators, setActiveIndicators } = indicators.getState()
   setActiveIndicators(activeIndicators.filter((id) => id !== instanceId))
+}
+
+/**
+ * The host's catalog entries (`setExternalIndicators`). Components that look indicators up call
+ * this so they re-render when the host's entries change.
+ */
+export function useExternalIndicators(): readonly StudyIndicatorDefinition[] {
+  return useSyncExternalStore(subscribeExternalIndicators, getExternalIndicators, getExternalIndicators)
 }

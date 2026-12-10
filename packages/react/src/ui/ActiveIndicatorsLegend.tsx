@@ -9,18 +9,31 @@ import {
   removeIndicator,
   useChartSettings,
   useEasyChartStores,
+  useExternalIndicators,
   useIndicators,
   useSessionIndicator
 } from '../index'
 
+/** A short note the host shows after an indicator's name, such as an error or a lock. */
+export type IndicatorStatus = {
+  text: string
+  tone: 'error' | 'info'
+  /** Longer text for the tooltip. */
+  detail?: string
+}
+
 export type ActiveIndicatorsLegendProps = {
   /** Bar time (UTC seconds) the session readout describes, usually the last or replay bar. */
   playheadTime: number | null
+  /** Notes by instance id. */
+  statusByInstance?: Readonly<Record<string, IndicatorStatus>>
 }
 
-export default function ActiveIndicatorsLegend({ playheadTime }: ActiveIndicatorsLegendProps) {
+export default function ActiveIndicatorsLegend({ playheadTime, statusByInstance }: ActiveIndicatorsLegendProps) {
   const stores = useEasyChartStores()
   const activeIndicators = useIndicators((s) => s.activeIndicators)
+  // Re-render when the host's catalog entries change.
+  useExternalIndicators()
   const toggleIndicator = useIndicators((s) => s.toggleIndicator)
   const sessionSettings = useSessionIndicator((s) => s.settings)
   const chartTimeZone = useChartSettings((s) => s.timezone)
@@ -55,6 +68,7 @@ export default function ActiveIndicatorsLegend({ playheadTime }: ActiveIndicator
       {rows.map(({ instanceId, definition }) => {
         const hasInputs = (definition.inputs?.length ?? 0) > 0
         const configurable = definition.kind === 'study' || hasInputs
+        const status = statusByInstance?.[instanceId]
         return (
         <div
           key={instanceId}
@@ -74,6 +88,14 @@ export default function ActiveIndicatorsLegend({ playheadTime }: ActiveIndicator
                   </span>
                 ))
               : null}
+            {status ? (
+              <span
+                title={status.detail ?? status.text}
+                className={status.tone === 'error' ? 'ml-1 text-red-400' : 'ml-1 text-amber-400'}
+              >
+                {status.text}
+              </span>
+            ) : null}
           </span>
           {hasInputs && definition.kind === 'study' && (
             <button

@@ -187,6 +187,11 @@ export type StudyIndicatorDefinition = {
   levels: StudyLevel[]
   /** Calculation parameters. Omitted when the study has none. */
   inputs?: IndicatorInput[]
+  /**
+   * Computed by the host, not by `compute`: the chart skips it in `buildOverlays` and draws the
+   * overlay the host passes in `externalOverlays` under the same instance id.
+   */
+  external?: boolean
   compute: (candles: Candle[], settings?: IndicatorSettings) => StudyOverlay
 }
 

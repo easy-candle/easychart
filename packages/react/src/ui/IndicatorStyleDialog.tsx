@@ -16,6 +16,7 @@ import {
   mergedFillStyle,
   mergedLevelStyle,
   mergedPlotStyle,
+  useExternalIndicators,
   useIndicatorInputs,
   useIndicatorStyles,
   type IndicatorStyleState
@@ -110,6 +111,8 @@ export default function IndicatorStyleDialog({ indicatorId, open, onClose }: Ind
   const inputOverrides = useIndicatorInputs((s) => s.byId)
   const setInput = useIndicatorInputs((s) => s.setValue)
   const resetInputs = useIndicatorInputs((s) => s.reset)
+  // Re-render when the host's catalog entries change.
+  useExternalIndicators()
   const definition = indicatorId ? getIndicator(indicatorId) : null
   const study = definition?.kind === 'study' ? definition : null
   const inputs = definition?.inputs ?? []
