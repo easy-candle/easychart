@@ -31,7 +31,6 @@ import {
   type MouseEventParams,
   type SeriesMarker,
   type SeriesType,
-  type TickMarkType,
   type Time
 } from 'lightweight-charts'
 import {
@@ -88,11 +87,8 @@ import {
 import type { Candle } from '@easy-candle/easychart-core/candleUtils'
 import { resolvePricePrecision, toChartPriceFormat } from '@easy-candle/easychart-core/pricePrecision'
 import { TIMEFRAMES } from '@easy-candle/easychart-core/timeframes'
-import {
-  formatSessionCandleTime,
-  tickMarkLabel,
-  unixSecondsFromChartTime
-} from '@easy-candle/easychart-core/chartTimezone'
+import { formatSessionCandleTime, unixSecondsFromChartTime } from '@easy-candle/easychart-core/chartTimezone'
+import { chartTickMarkFormatter } from './timeAxis'
 import type { ChartPalette, ChartTheme } from '@easy-candle/easychart-core/palettes'
 import { mergedFillStyle, mergedLevelStyle, mergedPlotStyle } from '../state/indicatorStyles'
 import { resolveChartPalette } from '../state/chartSettings'
@@ -140,19 +136,13 @@ function chartLocalization(
   secondsVisible: boolean
 ): {
   timeFormatter: (time: Time) => string
-  tickMarkFormatter: (time: Time, tickMarkType: TickMarkType) => string
 } {
   return {
     timeFormatter: (time) =>
       formatSessionCandleTime(unixSecondsFromChartTime(time), timezone, {
         seconds: secondsVisible,
         offset: false
-      }),
-    tickMarkFormatter: (time, tickMarkType) => {
-      const seconds = unixSecondsFromChartTime(time)
-      if (seconds == null) return ''
-      return tickMarkLabel(seconds, tickMarkType, timezone)
-    }
+      })
   }
 }
 
@@ -1358,7 +1348,8 @@ function EasyChartView({
       timeScale: {
         borderColor: palette.scaleBorder,
         timeVisible: settings.timeScale.timeVisible,
-        secondsVisible: settings.timeScale.secondsVisible
+        secondsVisible: settings.timeScale.secondsVisible,
+        tickMarkFormatter: chartTickMarkFormatter(settings.timezone)
       },
       localization: chartLocalization(settings.timezone, settings.timeScale.secondsVisible)
     })
@@ -1573,7 +1564,8 @@ function EasyChartView({
       timeScale: {
         borderColor: palette.scaleBorder,
         timeVisible: settings.timeScale.timeVisible,
-        secondsVisible: settings.timeScale.secondsVisible
+        secondsVisible: settings.timeScale.secondsVisible,
+        tickMarkFormatter: chartTickMarkFormatter(settings.timezone)
       },
       localization: chartLocalization(settings.timezone, settings.timeScale.secondsVisible),
       crosshair: {
