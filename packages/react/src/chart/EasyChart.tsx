@@ -957,6 +957,20 @@ function EasyChartView({
     if (range) chart.timeScale().setVisibleLogicalRange(range)
   }
 
+  /**
+   * Lightweight Charts 5.2 can leave the time scale broken (no visible range, candles not drawn,
+   * stale axis labels) when the candles are replaced while other series still hold the old times,
+   * and those series are then removed: a replay start with script lines from the live chart.
+   * Setting the candles again rebuilds it. Without a range from before, the caller's own focus
+   * (the replay start) places the view.
+   */
+  function restoreTimeScale(chart: IChartApi, range: LogicalRange | null): void {
+    const series = seriesRef.current
+    if (!series || chart.timeScale().getVisibleLogicalRange() || !series.data().length) return
+    series.setData(series.data() as never)
+    if (range) chart.timeScale().setVisibleLogicalRange(range)
+  }
+
   function syncOverlays(nextOverlays: ChartOverlay[] | null | undefined): void {
     const chart = chartRef.current
     if (!chart) return
@@ -1220,6 +1234,8 @@ function EasyChartView({
     const map = overlaySeriesRef.current
     const cursors = overlayCursorRef.current
     const dotMap = dotPlotRef.current
+    const rangeBeforeRemoval = chart.timeScale().getVisibleLogicalRange()
+    let removedSeries = false
     for (const [key, entry] of dotMap.entries()) {
       if (wantedDots.has(key)) continue
       entry.host.detachPrimitive(entry.primitive)
@@ -1228,6 +1244,7 @@ function EasyChartView({
     for (const [key, series] of map.entries()) {
       if (wantedSeries.has(key)) continue
       chart.removeSeries(series)
+      removedSeries = true
       map.delete(key)
       cursors.delete(key)
     }
@@ -1235,9 +1252,11 @@ function EasyChartView({
     for (const [key, series] of histogramMap.entries()) {
       if (wantedHistograms.has(key)) continue
       chart.removeSeries(series)
+      removedSeries = true
       histogramMap.delete(key)
       cursors.delete(key)
     }
+    if (removedSeries) restoreTimeScale(chart, rangeBeforeRemoval)
 
     for (const id of oscillatorSizedRef.current) {
       if (!liveOscillators.has(id)) oscillatorSizedRef.current.delete(id)
