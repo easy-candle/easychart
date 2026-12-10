@@ -5,9 +5,15 @@ Versions follow [Semantic Versioning](https://semver.org): within a major versio
 
 ## [Unreleased]
 
+## [1.2.0]
+
 - `externalOverlays` prop on `EasyChart`: the host passes studies it computes itself (for example user scripts) and they draw like built-in indicators, on the price pane or in their own pane.
 - Study overlays gain: gaps (a `NaN` value breaks the line), per-point colors on lines, columns and dots, `step` lines, `columns`, `circles` and `cross` plot kinds, a `precision` and a `label`, `markers` (shapes and text above, below or at a price; new `StudyMarkerPrimitive`), `backgrounds` (per-bar background bands; new `BackgroundPrimitive`) and `barColors` (candle colors; new `applyBarColors`).
 - Line gaps really break the line: lightweight-charts joins lines across whitespace, so the segment that would bridge a gap is now hidden (`gapAwareRows`). This also removes the joining segments of two-color trend lines such as SuperTrend.
+- `setExternalIndicators` registers host-computed studies so they are listed, configured and styled like built-in ones; `useExternalIndicators` re-renders the library, legend and style dialog when they change. `ActiveIndicatorsLegend` takes `statusByInstance` for error or lock badges.
+- The indicators button takes optional `label`, `icon` and `divider` props.
+- The time axis is labelled in the chart time zone (it always showed UTC).
+- The chart stays drawn when study bar colors change, including in append mode, and the time scale is rebuilt when removing overlays leaves it empty (Lightweight Charts 5.2).
 
 ## [1.1.1]
 
