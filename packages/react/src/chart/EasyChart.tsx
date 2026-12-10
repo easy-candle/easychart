@@ -44,6 +44,7 @@ import {
 } from '@easy-candle/easychart-core/indicators'
 import {
   applyBarColors,
+  recolorSeriesData,
   buildHeikinAshiPoint,
   buildSeriesData,
   toHeikinAshi,
@@ -940,9 +941,20 @@ function EasyChartView({
     const hadColors = barColorsRef.current.size > 0
     barColorsRef.current = colors
     const series = seriesRef.current
-    if (!series || (!hadColors && colors.size === 0)) return
-    const type = chartTypeRef.current
-    series.setData(applyBarColors(type, buildSeriesData(type, rangeCandlesRef.current), colors) as never)
+    const chart = chartRef.current
+    if (!series || !chart || (!hadColors && colors.size === 0)) return
+    // Recolor the bars the series holds: in append mode it has bars the candles prop lacks, and
+    // rebuilding from the prop would drop them and move the view.
+    const next = recolorSeriesData(chartTypeRef.current, series.data() as never, colors)
+    if (!next) return
+    const range = chart.timeScale().getVisibleLogicalRange()
+    series.setData(next as never)
+    // Lightweight Charts 5.2 can leave the time scale empty (no visible range, nothing drawn) after
+    // a setData that changes only colors on the same times, seen on load with a recoloring script.
+    // Setting the same data again rebuilds it.
+    if (range && !chart.timeScale().getVisibleLogicalRange()) series.setData(next as never)
+    // setData may move the view; the bars are the same, so put it back.
+    if (range) chart.timeScale().setVisibleLogicalRange(range)
   }
 
   function syncOverlays(nextOverlays: ChartOverlay[] | null | undefined): void {
@@ -1714,3 +1726,4 @@ function EasyChartView({
     </div>
   )
 }
+

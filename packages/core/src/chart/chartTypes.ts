@@ -83,3 +83,30 @@ export function applyBarColors(
     return type === 'bar' ? { ...point, color } : { ...point, color, borderColor: color, wickColor: color }
   })
 }
+
+/**
+ * Recolor the points a series already holds, for when the bar colors change but the bars do not.
+ * Colors from an earlier call are cleared first, so bars that lost their color get the series
+ * default again. Returns null for line charts and when no point changes.
+ */
+export function recolorSeriesData(
+  type: ChartType,
+  points: readonly ChartSeriesData[number][],
+  colors: ReadonlyMap<number, string>
+): ChartSeriesData | null {
+  if (type === 'line') return null
+  let changed = false
+  const next = points.map((point) => {
+    const { color: oldColor, borderColor: _border, wickColor: _wick, ...plain } = point as ChartSeriesData[number] & {
+      color?: string
+      borderColor?: string
+      wickColor?: string
+    }
+    const color = colors.get(point.time as number)
+    if (color === oldColor) return point
+    changed = true
+    if (!color) return plain
+    return type === 'bar' ? { ...plain, color } : { ...plain, color, borderColor: color, wickColor: color }
+  })
+  return changed ? (next as ChartSeriesData) : null
+}

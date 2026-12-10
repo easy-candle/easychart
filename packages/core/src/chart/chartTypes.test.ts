@@ -6,6 +6,7 @@ import {
   buildSeriesData,
   CHART_TYPES,
   isChartType,
+  recolorSeriesData,
   toHeikinAshi
 } from './chartTypes'
 
@@ -137,5 +138,33 @@ describe('applyBarColors', () => {
     expect(applyBarColors('line', line, colors)).toBe(line)
     const data = buildSeriesData('candlestick', candles)
     expect(applyBarColors('candlestick', data, new Map())).toBe(data)
+  })
+})
+
+describe('recolorSeriesData', () => {
+  const points = [
+    { time: 1, open: 1, high: 2, low: 0, close: 1 },
+    { time: 2, open: 1, high: 2, low: 0, close: 1, color: '#f00', borderColor: '#f00', wickColor: '#f00' },
+    { time: 3, open: 1, high: 2, low: 0, close: 1 }
+  ] as never[]
+
+  it('colors new bars, clears bars that lost their color and keeps the rest', () => {
+    const next = recolorSeriesData('candlestick', points, new Map([[1, '#0f0'], [2, '#f00']]))!
+    expect(next).toHaveLength(3)
+    expect(next[0]).toMatchObject({ time: 1, color: '#0f0', borderColor: '#0f0', wickColor: '#0f0' })
+    expect(next[1]).toBe(points[1])
+    expect(next[2]).toBe(points[2])
+    const cleared = recolorSeriesData('candlestick', next as never[], new Map())!
+    expect(cleared.every((point) => !('color' in point) && !('wickColor' in point))).toBe(true)
+  })
+
+  it('returns null when nothing changes and for line charts', () => {
+    expect(recolorSeriesData('candlestick', points, new Map([[2, '#f00']]))).toBeNull()
+    expect(recolorSeriesData('line', points, new Map([[1, '#0f0']]))).toBeNull()
+  })
+
+  it('sets only the bar color on OHLC bars', () => {
+    const next = recolorSeriesData('bar', points, new Map([[3, '#00f']]))!
+    expect(next[2]).toEqual({ time: 3, open: 1, high: 2, low: 0, close: 1, color: '#00f' })
   })
 })
