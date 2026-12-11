@@ -5,6 +5,11 @@ Versions follow [Semantic Versioning](https://semver.org): within a major versio
 
 ## [Unreleased]
 
+## [1.3.0]
+
+- Indicator inputs gain three types: `text` (a single line, or a text area with `multiline`), `color` (`#RRGGBB` or `#RRGGBBAA`, edited with the color and opacity picker) and `time` (UNIX milliseconds, edited as a date and a time in the chart time zone, with its UTC offset shown). `coerceIndicatorInput` and `mergeIndicatorSettings` validate them.
+- Every input may have a `tooltip` (a hint on its row) and a `group`: inputs with the same group are listed under one heading in the settings dialog.
+
 ## [1.2.1]
 
 - `EasyChart` takes a `paneLegend` prop, rendered at the top-left of each oscillator pane. `ActiveIndicatorsLegend` reads the new `useLegendPane()` there, so a study drawn in its own pane (RSI, MACD, a host script) shows its name, settings and remove buttons in that pane instead of the main chart's legend. Without `paneLegend` nothing changes.

@@ -8,7 +8,7 @@
     "build": "vite build"
   },
   "dependencies": {
-    "@easy-candle/easychart-core": "1.2.1",
-    "@easy-candle/easychart-react": "1.2.1"
+    "@easy-candle/easychart-core": "1.3.0",
+    "@easy-candle/easychart-react": "1.3.0"
   }
 }
