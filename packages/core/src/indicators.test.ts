@@ -159,3 +159,19 @@ describe('external indicators', () => {
     expect(calls).toBe(2)
   })
 })
+
+describe('coerceIndicatorInput: text, color and time inputs', async () => {
+  const { coerceIndicatorInput } = await import('./indicators')
+  it('keeps text, normalizes colors, rounds times', () => {
+    expect(coerceIndicatorInput({ key: 't', label: 't', type: 'text', defaultValue: '' }, 'abc')).toBe('abc')
+    expect(coerceIndicatorInput({ key: 't', label: 't', type: 'text', defaultValue: '' }, 3)).toBeUndefined()
+    const color = { key: 'c', label: 'c', type: 'color', defaultValue: '#000000' } as const
+    expect(coerceIndicatorInput(color, '#ff8800')).toBe('#FF8800')
+    expect(coerceIndicatorInput(color, '#ff880080')).toBe('#FF880080')
+    expect(coerceIndicatorInput(color, 'red')).toBeUndefined()
+    const time = { key: 'd', label: 'd', type: 'time', defaultValue: 0 } as const
+    expect(coerceIndicatorInput(time, 1700000000000.4)).toBe(1700000000000)
+    expect(coerceIndicatorInput(time, '1700000000000')).toBe(1700000000000)
+    expect(coerceIndicatorInput(time, '')).toBeUndefined()
+  })
+})

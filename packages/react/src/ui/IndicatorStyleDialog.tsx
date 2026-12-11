@@ -4,6 +4,9 @@ import { X } from 'lucide-react'
 import { ColorPickerPopup } from './OpacityColorField'
 import type { DrawingLineStyle } from '@easy-candle/easychart-core/chart/drawingGeometry'
 import { coerceIndicatorInput, getIndicator, mergeIndicatorSettings } from '@easy-candle/easychart-core/indicators'
+import { parseSessionParts, sessionUtcOffsetLabel, toSessionParts } from '@easy-candle/easychart-core/chartTimezone'
+import { useChartSettings } from '../EasyChartProvider'
+import { parseColor, type Rgba } from '@easy-candle/easychart-core/cssColor'
 import type {
   HistogramPalette,
   IndicatorInput,
@@ -226,62 +229,136 @@ function InputsPanel({
   values: Record<string, number | string | boolean>
   onChange: (key: string, value: number | string | boolean) => void
 }) {
+  const timezone = useChartSettings((s) => s.timezone)
   return (
     <div>
-      {inputs.map((input) => {
+      {inputs.map((input, index) => {
         const value = values[input.key]
+        const heading = input.group && input.group !== inputs[index - 1]?.group ? input.group : null
+        const set = (raw: unknown) => {
+          const next = coerceIndicatorInput(input, raw)
+          if (next !== undefined) onChange(input.key, next)
+        }
         return (
-          <section key={input.key} className="border-b border-zinc-800/80 px-4 py-3">
-            {input.type === 'boolean' ? (
-              <label className="flex items-center gap-2 text-xs text-zinc-200">
-                <input
-                  type="checkbox"
-                  checked={value === true}
-                  onChange={(event) => onChange(input.key, event.target.checked)}
+          <div key={input.key}>
+            {heading ? (
+              <h3 className="border-b border-zinc-800/80 bg-zinc-900/60 px-4 py-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+                {heading}
+              </h3>
+            ) : null}
+            <section className="border-b border-zinc-800/80 px-4 py-3" title={input.tooltip}>
+              {input.type === 'boolean' ? (
+                <label className="flex items-center gap-2 text-xs text-zinc-200">
+                  <input type="checkbox" checked={value === true} onChange={(event) => onChange(input.key, event.target.checked)} />
+                  <span className="font-medium">{input.label}</span>
+                </label>
+              ) : input.type === 'color' ? (
+                <ColorPickerPopup
+                  label={input.label}
+                  value={typeof value === 'string' ? value : input.defaultValue}
+                  onChange={(color) => set(toHex8(parseColor(color)))}
                 />
-                <span className="font-medium">{input.label}</span>
-              </label>
-            ) : (
-              <label className="flex flex-col gap-1">
-                <span className="text-[9px] font-medium uppercase tracking-[0.08em] text-zinc-500">{input.label}</span>
-                {input.type === 'select' ? (
-                  <select
-                    aria-label={input.label}
-                    value={typeof value === 'string' ? value : input.defaultValue}
-                    onChange={(event) => {
-                      const next = coerceIndicatorInput(input, event.target.value)
-                      if (next !== undefined) onChange(input.key, next)
-                    }}
-                    className={selectClass}
-                  >
-                    {input.options.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    aria-label={input.label}
-                    type="number"
-                    inputMode="decimal"
-                    min={input.min}
-                    max={input.max}
-                    step={input.step}
-                    value={typeof value === 'number' ? value : input.defaultValue}
-                    onChange={(event) => {
-                      if (event.target.value.trim() === '') return
-                      const next = coerceIndicatorInput(input, event.target.value)
-                      if (next !== undefined) onChange(input.key, next)
-                    }}
-                    className={selectClass}
-                  />
-                )}
-              </label>
-            )}
-          </section>
+              ) : (
+                <label className="flex flex-col gap-1">
+                  <span className="text-[9px] font-medium uppercase tracking-[0.08em] text-zinc-500">{input.label}</span>
+                  {input.type === 'select' ? (
+                    <select
+                      aria-label={input.label}
+                      value={typeof value === 'string' ? value : input.defaultValue}
+                      onChange={(event) => set(event.target.value)}
+                      className={selectClass}
+                    >
+                      {input.options.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : input.type === 'text' ? (
+                    input.multiline ? (
+                      <textarea
+                        aria-label={input.label}
+                        rows={4}
+                        value={typeof value === 'string' ? value : input.defaultValue}
+                        onChange={(event) => set(event.target.value)}
+                        className={`${selectClass} h-auto py-1 font-mono`}
+                      />
+                    ) : (
+                      <input
+                        aria-label={input.label}
+                        type="text"
+                        value={typeof value === 'string' ? value : input.defaultValue}
+                        onChange={(event) => set(event.target.value)}
+                        className={selectClass}
+                      />
+                    )
+                  ) : input.type === 'time' ? (
+                    <TimeField
+                      label={input.label}
+                      value={typeof value === 'number' ? value : input.defaultValue}
+                      timezone={timezone}
+                      onChange={set}
+                    />
+                  ) : (
+                    <input
+                      aria-label={input.label}
+                      type="number"
+                      inputMode="decimal"
+                      min={input.min}
+                      max={input.max}
+                      step={input.step}
+                      value={typeof value === 'number' ? value : input.defaultValue}
+                      onChange={(event) => {
+                        if (event.target.value.trim() === '') return
+                        set(event.target.value)
+                      }}
+                      className={selectClass}
+                    />
+                  )}
+                </label>
+              )}
+            </section>
+          </div>
         )
       })}
+    </div>
+  )
+}
+
+/** A date and a time, in the chart time zone; the value is UNIX milliseconds. */
+function TimeField({
+  label,
+  value,
+  timezone,
+  onChange
+}: {
+  label: string
+  value: number
+  timezone: string
+  onChange: (ms: number) => void
+}) {
+  const parts = toSessionParts(Math.floor(value / 1000), timezone)
+  const update = (date: string, time: string) => {
+    const seconds = parseSessionParts(date, time, timezone)
+    if (seconds != null) onChange(seconds * 1000)
+  }
+  return (
+    <div className="flex items-center gap-1">
+      <input
+        aria-label={`${label} date`}
+        type="date"
+        value={parts.date}
+        onChange={(event) => update(event.target.value, parts.time)}
+        className={selectClass}
+      />
+      <input
+        aria-label={`${label} time`}
+        type="time"
+        value={parts.time}
+        onChange={(event) => update(parts.date, event.target.value)}
+        className={selectClass}
+      />
+      <span className="shrink-0 text-[10px] text-zinc-500">{sessionUtcOffsetLabel(timezone, Math.floor(value / 1000))}</span>
     </div>
   )
 }
@@ -411,3 +488,9 @@ function LevelRow({
 }
 
 type IndicatorStyleStateSetPlot = IndicatorStyleState['setPlot']
+
+/** `#RRGGBBAA`, the form color inputs keep (the picker gives `rgba()` for translucent colors). */
+function toHex8({ r, g, b, a }: Rgba): string {
+  const byte = (n: number) => Math.round(Math.min(255, Math.max(0, n))).toString(16).padStart(2, '0')
+  return `#${byte(r)}${byte(g)}${byte(b)}${byte(a * 255)}`.toUpperCase()
+}

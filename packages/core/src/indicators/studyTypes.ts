@@ -81,29 +81,50 @@ export type IndicatorSettingValue = number | string | boolean
 
 export type IndicatorSettings = Record<string, IndicatorSettingValue>
 
+/** Fields every input may have. */
+type IndicatorInputCommon = {
+  key: string
+  label: string
+  /** Shown as a hint next to the label. */
+  tooltip?: string
+  /** Inputs with the same group are listed together under this heading. */
+  group?: string
+}
+
 export type IndicatorInput =
-  | {
-      key: string
-      label: string
+  | (IndicatorInputCommon & {
       type: 'number'
       defaultValue: number
       min?: number
       max?: number
       step?: number
-    }
-  | {
-      key: string
-      label: string
+    })
+  | (IndicatorInputCommon & {
       type: 'select'
       defaultValue: string
       options: { value: string; label: string }[]
-    }
-  | {
-      key: string
-      label: string
+    })
+  | (IndicatorInputCommon & {
       type: 'boolean'
       defaultValue: boolean
-    }
+    })
+  | (IndicatorInputCommon & {
+      type: 'text'
+      defaultValue: string
+      /** A text area instead of a single line. */
+      multiline?: boolean
+    })
+  | (IndicatorInputCommon & {
+      type: 'color'
+      /** `#RRGGBB` or `#RRGGBBAA`. */
+      defaultValue: string
+    })
+  | (IndicatorInputCommon & {
+      /** A date and time, edited in the chart time zone. */
+      type: 'time'
+      /** UNIX milliseconds. */
+      defaultValue: number
+    })
 
 export type StudyPane = 'price' | 'oscillator'
 

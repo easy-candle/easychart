@@ -397,6 +397,14 @@ export function coerceIndicatorInput(input: IndicatorInput, value: unknown): Ind
   if (input.type === 'select') {
     return typeof value === 'string' && input.options.some((option) => option.value === value) ? value : undefined
   }
+  if (input.type === 'text') return typeof value === 'string' ? value : undefined
+  if (input.type === 'color') {
+    return typeof value === 'string' && /^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$/.test(value) ? value.toUpperCase() : undefined
+  }
+  if (input.type === 'time') {
+    const parsed = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : Number.NaN
+    return Number.isFinite(parsed) ? Math.round(parsed) : undefined
+  }
   return typeof value === 'boolean' ? value : undefined
 }
 
