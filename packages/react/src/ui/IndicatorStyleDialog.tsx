@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { X } from 'lucide-react'
+import { Crosshair, X } from 'lucide-react'
 import { ColorPickerPopup } from './OpacityColorField'
 import type { DrawingLineStyle } from '@easy-candle/easychart-core/chart/drawingGeometry'
 import { coerceIndicatorInput, getIndicator, mergeIndicatorSettings } from '@easy-candle/easychart-core/indicators'
@@ -16,6 +16,11 @@ import type {
   StudyStyle
 } from '@easy-candle/easychart-core/indicators/studyTypes'
 import {
+  indicatorInputRows,
+  isPickableInput,
+  pickPrompt,
+  pickedSettings,
+  useEasyChartStores,
   mergedFillStyle,
   mergedLevelStyle,
   mergedPlotStyle,
@@ -121,6 +126,9 @@ export default function IndicatorStyleDialog({ indicatorId, open, onClose }: Ind
   const inputs = definition?.inputs ?? []
   const hasInputs = inputs.length > 0
   const hasStyle = study != null && (study.plots.length > 0 || study.fills.length > 0 || study.levels.length > 0)
+  const interaction = useEasyChartStores().chartInteraction
+  // While the user picks a point on the chart the dialog steps aside, then comes back.
+  const [picking, setPicking] = useState(false)
   const [tab, setTab] = useState<'inputs' | 'style'>('inputs')
   const [tabIndicatorId, setTabIndicatorId] = useState(indicatorId)
   if (indicatorId !== tabIndicatorId) {
@@ -129,15 +137,28 @@ export default function IndicatorStyleDialog({ indicatorId, open, onClose }: Ind
   }
 
   useEffect(() => {
-    if (!open) return undefined
+    if (!open || picking) return undefined
     function onKey(event: KeyboardEvent): void {
       if (event.key === 'Escape') onClose()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [open, onClose])
+  }, [open, onClose, picking])
 
-  if (!open || !definition || !indicatorId || (!hasInputs && !hasStyle)) return null
+  if (!open || !definition || !indicatorId || (!hasInputs && !hasStyle) || picking) return null
+
+  function pickOnChart(pickable: IndicatorInput[]): void {
+    const instanceId = indicatorId!
+    setPicking(true)
+    void interaction
+      .getState()
+      .pickPoint(pickPrompt(pickable))
+      .then((point) => {
+        setPicking(false)
+        if (!point) return
+        for (const [key, value] of Object.entries(pickedSettings(pickable, point))) setInput(instanceId, key, value)
+      })
+  }
 
   const showTabs = hasInputs && hasStyle
   const showInputs = hasInputs && (!showTabs || tab === 'inputs')
@@ -199,6 +220,7 @@ export default function IndicatorStyleDialog({ indicatorId, open, onClose }: Ind
               inputs={inputs}
               values={mergeIndicatorSettings(definition, inputOverrides[indicatorId])}
               onChange={(key, value) => setInput(indicatorId, key, value)}
+              onPick={pickOnChart}
             />
           )}
           {showStyle &&
@@ -220,108 +242,175 @@ export default function IndicatorStyleDialog({ indicatorId, open, onClose }: Ind
   )
 }
 
-function InputsPanel({
+export function InputsPanel({
   inputs,
   values,
-  onChange
+  onChange,
+  onPick
 }: {
   inputs: IndicatorInput[]
   values: Record<string, number | string | boolean>
   onChange: (key: string, value: number | string | boolean) => void
+  /** Pick these inputs (a time and / or a price) on the chart. */
+  onPick: (inputs: IndicatorInput[]) => void
 }) {
   const timezone = useChartSettings((s) => s.timezone)
+  const rows = indicatorInputRows(inputs)
   return (
     <div>
-      {inputs.map((input, index) => {
-        const value = values[input.key]
-        const heading = input.group && input.group !== inputs[index - 1]?.group ? input.group : null
-        const set = (raw: unknown) => {
-          const next = coerceIndicatorInput(input, raw)
-          if (next !== undefined) onChange(input.key, next)
-        }
+      {rows.map((row, index) => {
+        const heading = row.group && row.group !== rows[index - 1]?.group ? row.group : null
+        const pickable = row.inputs.filter(isPickableInput)
+        const inline = row.inputs.length > 1
         return (
-          <div key={input.key}>
+          <div key={row.inputs[0].key}>
             {heading ? (
               <h3 className="border-b border-zinc-800/80 bg-zinc-900/60 px-4 py-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
                 {heading}
               </h3>
             ) : null}
-            <section className="border-b border-zinc-800/80 px-4 py-3" title={input.tooltip}>
-              {input.type === 'boolean' ? (
-                <label className="flex items-center gap-2 text-xs text-zinc-200">
-                  <input type="checkbox" checked={value === true} onChange={(event) => onChange(input.key, event.target.checked)} />
-                  <span className="font-medium">{input.label}</span>
-                </label>
-              ) : input.type === 'color' ? (
-                <ColorPickerPopup
-                  label={input.label}
-                  value={typeof value === 'string' ? value : input.defaultValue}
-                  onChange={(color) => set(toHex8(parseColor(color)))}
-                />
-              ) : (
-                <label className="flex flex-col gap-1">
-                  <span className="text-[9px] font-medium uppercase tracking-[0.08em] text-zinc-500">{input.label}</span>
-                  {input.type === 'select' ? (
-                    <select
-                      aria-label={input.label}
-                      value={typeof value === 'string' ? value : input.defaultValue}
-                      onChange={(event) => set(event.target.value)}
-                      className={selectClass}
-                    >
-                      {input.options.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  ) : input.type === 'text' ? (
-                    input.multiline ? (
-                      <textarea
-                        aria-label={input.label}
-                        rows={4}
-                        value={typeof value === 'string' ? value : input.defaultValue}
-                        onChange={(event) => set(event.target.value)}
-                        className={`${selectClass} h-auto py-1 font-mono`}
-                      />
-                    ) : (
-                      <input
-                        aria-label={input.label}
-                        type="text"
-                        value={typeof value === 'string' ? value : input.defaultValue}
-                        onChange={(event) => set(event.target.value)}
-                        className={selectClass}
-                      />
-                    )
-                  ) : input.type === 'time' ? (
-                    <TimeField
-                      label={input.label}
-                      value={typeof value === 'number' ? value : input.defaultValue}
-                      timezone={timezone}
-                      onChange={set}
-                    />
-                  ) : (
-                    <input
-                      aria-label={input.label}
-                      type="number"
-                      inputMode="decimal"
-                      min={input.min}
-                      max={input.max}
-                      step={input.step}
-                      value={typeof value === 'number' ? value : input.defaultValue}
-                      onChange={(event) => {
-                        if (event.target.value.trim() === '') return
-                        set(event.target.value)
-                      }}
-                      className={selectClass}
-                    />
-                  )}
-                </label>
-              )}
+            <section
+              className="flex items-end gap-2 border-b border-zinc-800/80 px-4 py-3"
+              title={inline ? undefined : row.inputs[0].tooltip}
+              data-testid={inline ? 'inline-row' : undefined}
+            >
+              <div className={inline ? 'flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2' : 'min-w-0 flex-1'}>
+                {row.inputs.map((input) => (
+                  <InputField
+                    key={input.key}
+                    input={input}
+                    value={values[input.key]}
+                    timezone={timezone}
+                    inline={inline}
+                    onChange={onChange}
+                  />
+                ))}
+              </div>
+              {pickable.length > 0 ? (
+                <button
+                  type="button"
+                  aria-label={`Pick ${pickable.map((input) => input.label).join(' and ')} on the chart`}
+                  title="Pick on the chart"
+                  onClick={() => onPick(pickable)}
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border border-zinc-700 text-zinc-400 hover:border-amber-500/70 hover:text-amber-300"
+                >
+                  <Crosshair className="h-3.5 w-3.5" aria-hidden />
+                </button>
+              ) : null}
             </section>
           </div>
         )
       })}
     </div>
+  )
+}
+
+/** One input: its label above the field, or before it in an inline row. */
+function InputField({
+  input,
+  value,
+  timezone,
+  inline,
+  onChange
+}: {
+  input: IndicatorInput
+  value: number | string | boolean | undefined
+  timezone: string
+  inline: boolean
+  onChange: (key: string, value: number | string | boolean) => void
+}) {
+  const set = (raw: unknown) => {
+    const next = coerceIndicatorInput(input, raw)
+    if (next !== undefined) onChange(input.key, next)
+  }
+  if (input.type === 'boolean') {
+    return (
+      <label className="flex items-center gap-2 text-xs text-zinc-200" title={inline ? input.tooltip : undefined}>
+        <input type="checkbox" checked={value === true} onChange={(event) => onChange(input.key, event.target.checked)} />
+        <span className="font-medium">{input.label}</span>
+      </label>
+    )
+  }
+  if (input.type === 'color') {
+    const picker = (
+      <ColorPickerPopup
+        label={input.label}
+        hideLabel={inline}
+        value={typeof value === 'string' ? value : input.defaultValue}
+        onChange={(color) => set(toHex8(parseColor(color)))}
+      />
+    )
+    if (!inline) return picker
+    return (
+      <div className="flex min-w-0 flex-1 basis-32 items-center gap-2" title={input.tooltip}>
+        {input.label ? <span className="shrink-0 text-[11px] text-zinc-400">{input.label}</span> : null}
+        <div className="min-w-[5rem] flex-1">{picker}</div>
+      </div>
+    )
+  }
+  const control =
+    input.type === 'select' ? (
+      <select
+        aria-label={input.label}
+        value={typeof value === 'string' ? value : input.defaultValue}
+        onChange={(event) => set(event.target.value)}
+        className={selectClass}
+      >
+        {input.options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    ) : input.type === 'text' ? (
+      input.multiline ? (
+        <textarea
+          aria-label={input.label}
+          rows={4}
+          value={typeof value === 'string' ? value : input.defaultValue}
+          onChange={(event) => set(event.target.value)}
+          className={`${selectClass} h-auto py-1 font-mono`}
+        />
+      ) : (
+        <input
+          aria-label={input.label}
+          type="text"
+          value={typeof value === 'string' ? value : input.defaultValue}
+          onChange={(event) => set(event.target.value)}
+          className={selectClass}
+        />
+      )
+    ) : input.type === 'time' ? (
+      <TimeField label={input.label} value={typeof value === 'number' ? value : input.defaultValue} timezone={timezone} onChange={set} />
+    ) : (
+      <input
+        aria-label={input.label}
+        type="number"
+        inputMode="decimal"
+        min={input.min}
+        max={input.max}
+        step={input.step ?? (input.pick ? 'any' : undefined)}
+        value={typeof value === 'number' ? value : input.defaultValue}
+        onChange={(event) => {
+          if (event.target.value.trim() === '') return
+          set(event.target.value)
+        }}
+        className={selectClass}
+      />
+    )
+  if (inline) {
+    return (
+      <label className={`flex min-w-0 flex-1 items-center gap-2 ${input.type === 'time' ? 'basis-72' : 'basis-32'}`} title={input.tooltip}>
+        {input.label ? <span className="shrink-0 text-[11px] text-zinc-400">{input.label}</span> : null}
+        <span className="min-w-0 flex-1">{control}</span>
+      </label>
+    )
+  }
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-[9px] font-medium uppercase tracking-[0.08em] text-zinc-500">{input.label}</span>
+      {control}
+    </label>
   )
 }
 
@@ -349,14 +438,14 @@ function TimeField({
         type="date"
         value={parts.date}
         onChange={(event) => update(event.target.value, parts.time)}
-        className={selectClass}
+        className={`${selectClass} min-w-[7.5rem]`}
       />
       <input
         aria-label={`${label} time`}
         type="time"
         value={parts.time}
         onChange={(event) => update(parts.date, event.target.value)}
-        className={selectClass}
+        className={`${selectClass} min-w-[5rem]`}
       />
       <span className="shrink-0 text-[10px] text-zinc-500">{sessionUtcOffsetLabel(timezone, Math.floor(value / 1000))}</span>
     </div>

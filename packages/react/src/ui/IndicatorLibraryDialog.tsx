@@ -7,7 +7,14 @@ import {
   migrateActiveIndicatorIds,
   type IndicatorGate
 } from '@easy-candle/easychart-core/indicators'
-import { toggleCatalogIndicator, useEasyChartStores, useExternalIndicators, useIndicators } from '../index'
+import {
+  confirmIndicatorInputs,
+  hasConfirmInputs,
+  toggleCatalogIndicator,
+  useEasyChartStores,
+  useExternalIndicators,
+  useIndicators
+} from '../index'
 
 export type IndicatorLibraryDialogProps = {
   open: boolean
@@ -137,6 +144,14 @@ export default function IndicatorLibraryDialog({
                         return
                       }
                       toggleCatalogIndicator(stores.indicators, stores.indicatorInputs, indicator.id)
+                      if (!active && hasConfirmInputs(indicator.id)) {
+                        // Ask for the confirm inputs on the chart, which this dialog would cover.
+                        onClose()
+                        void confirmIndicatorInputs(
+                          { interaction: stores.chartInteraction, indicators: stores.indicators, indicatorInputs: stores.indicatorInputs },
+                          indicator.id
+                        )
+                      }
                     }}
                     className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-zinc-300 hover:bg-zinc-800/80 hover:text-zinc-100"
                   >

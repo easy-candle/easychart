@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { Plus, Settings, X } from 'lucide-react'
 import IndicatorStyleDialog from './IndicatorStyleDialog'
 import SessionIndicatorSettings from './SessionIndicatorSettings'
@@ -8,9 +8,11 @@ import { studyValuesAt, type StudyValueRow } from '@easy-candle/easychart-core/i
 import { useStudyCursor } from '../chart/studyCursor'
 import {
   commitIndicatorMigration,
+  confirmIndicatorInputs,
   legendListsId,
   removeIndicator,
   useLegendPane,
+  useChartInteraction,
   useChartSettings,
   useEasyChartStores,
   useExternalIndicators,
@@ -70,12 +72,21 @@ export default function ActiveIndicatorsLegend({ playheadTime, statusByInstance,
   const sessionSettings = useSessionIndicator((s) => s.settings)
   const chartTimeZone = useChartSettings((s) => s.timezone)
   const [sessionSettingsOpen, setSessionSettingsOpen] = useState(false)
-  const [styleId, setStyleId] = useState<string | null>(null)
   const closeSessionSettings = useCallback(() => setSessionSettingsOpen(false), [])
-  const closeStyle = useCallback(() => setStyleId(null), [])
   const listedIds = useMemo(() => migrateActiveIndicatorIds(activeIndicators).ids, [activeIndicators])
   // Inside an EasyChart that also renders this as `paneLegend`, each pane lists its own studies.
   const legendPane = useLegendPane()
+  // The settings dialog: this legend shows it when its gear opened it, and a main legend (not a
+  // pane legend) claims one opened from elsewhere (`openSettings`, `confirmIndicatorInputs`).
+  const owner = useId()
+  const settingsDialog = useChartInteraction((s) => s.settingsDialog)
+  const isMainLegend = legendPane == null || legendPane.pane === 0
+  useEffect(() => {
+    if (settingsDialog && settingsDialog.owner === null && isMainLegend) stores.chartInteraction.getState().claimSettings(owner)
+  }, [settingsDialog, isMainLegend, owner, stores.chartInteraction])
+  const styleId = settingsDialog && settingsDialog.owner === owner ? settingsDialog.indicatorId : null
+  const closeStyle = useCallback(() => stores.chartInteraction.getState().closeSettings(), [stores.chartInteraction])
+  const dialog = <IndicatorStyleDialog indicatorId={styleId} open={styleId != null} onClose={closeStyle} />
 
   const rows = listedIds.flatMap((instanceId) => {
     if (!legendListsId(legendPane, instanceId)) return []
@@ -83,7 +94,7 @@ export default function ActiveIndicatorsLegend({ playheadTime, statusByInstance,
     return definition ? [{ instanceId, definition }] : []
   })
 
-  if (rows.length === 0) return null
+  if (rows.length === 0) return dialog
 
   const openSessions =
     rows.some((row) => row.definition.id === 'sessions') &&
@@ -95,7 +106,9 @@ export default function ActiveIndicatorsLegend({ playheadTime, statusByInstance,
   function addAnother(catalogId: string): void {
     commitIndicatorMigration(stores.indicators, stores.indicatorInputs)
     const current = stores.indicators.getState().activeIndicators
-    toggleIndicator(nextInstanceId(catalogId, current))
+    const id = nextInstanceId(catalogId, current)
+    toggleIndicator(id)
+    void confirmIndicatorInputs({ interaction: stores.chartInteraction, indicators: stores.indicators, indicatorInputs: stores.indicatorInputs }, id)
   }
 
   return (
@@ -154,7 +167,7 @@ export default function ActiveIndicatorsLegend({ playheadTime, statusByInstance,
               onClick={(event) => {
                 event.preventDefault()
                 event.stopPropagation()
-                setStyleId(instanceId)
+                stores.chartInteraction.getState().openSettings(instanceId, owner)
               }}
               className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
             >
@@ -191,7 +204,7 @@ export default function ActiveIndicatorsLegend({ playheadTime, statusByInstance,
         )
       })}
       <SessionIndicatorSettings open={sessionSettingsOpen} onClose={closeSessionSettings} />
-      <IndicatorStyleDialog indicatorId={styleId} open={styleId != null} onClose={closeStyle} />
+      {dialog}
     </div>
   )
 }

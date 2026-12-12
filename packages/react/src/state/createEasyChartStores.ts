@@ -1,5 +1,6 @@
 import type { StoreApi } from 'zustand/vanilla'
 import { memoryStorage, STORAGE_KEYS, type EasyChartStorage, type StorageKey } from '../storage'
+import { createChartInteractionStore, type ChartInteractionState } from './chartInteraction'
 import { createChartSettingsStore, type ChartSettingsState } from './chartSettings'
 import {
   createDrawingSettingsStore,
@@ -23,6 +24,11 @@ export type EasyChartStores = {
   sessionIndicator: StoreApi<SessionIndicatorState>
   drawingSettings: StoreApi<DrawingSettingsState>
   drawings: StoreApi<DrawingsSlice>
+  /**
+   * The settings dialog to show and the point to pick on the chart. Optional for hosts that build
+   * this object by hand: `EasyChartProvider` makes one when it is missing.
+   */
+  chartInteraction?: StoreApi<ChartInteractionState>
 }
 
 export type CreateEasyChartStoresOptions = {
@@ -54,6 +60,7 @@ export function createEasyChartStores(options: CreateEasyChartStoresOptions = {}
     sessionIndicator:
       given.sessionIndicator ?? createSessionIndicatorStore(storage, keys.sessionIndicator),
     drawingSettings,
+    chartInteraction: given.chartInteraction ?? createChartInteractionStore(),
     drawings:
       given.drawings ??
       createDrawingsStore({

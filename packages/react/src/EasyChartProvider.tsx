@@ -1,6 +1,7 @@
-import { createContext, useContext, useState, type ReactNode } from 'react'
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
 import { useStore } from 'zustand'
 import type { EasyChartStorage } from './storage'
+import { createChartInteractionStore, type ChartInteractionState, type ChartInteractionStore } from './state/chartInteraction'
 import type { ChartSettingsState } from './state/chartSettings'
 import { createEasyChartStores, type EasyChartStores } from './state/createEasyChartStores'
 import type { DrawingSettingsState } from './state/drawingSettings'
@@ -10,7 +11,10 @@ import type { IndicatorStyleState } from './state/indicatorStyles'
 import type { IndicatorsSlice } from './state/indicators'
 import type { SessionIndicatorState } from './state/sessionIndicator'
 
-const EasyChartContext = createContext<EasyChartStores | null>(null)
+/** The stores a provider gives: `chartInteraction` is always there. */
+export type ProvidedEasyChartStores = EasyChartStores & { chartInteraction: ChartInteractionStore }
+
+const EasyChartContext = createContext<ProvidedEasyChartStores | null>(null)
 
 export type EasyChartProviderProps = {
   /** Stores to expose. When omitted, one set is created on mount from `storage`. */
@@ -23,16 +27,21 @@ export type EasyChartProviderProps = {
 /** Scopes chart state to one chart instance (or to a group of charts that share it). */
 export function EasyChartProvider({ stores, storage, children }: EasyChartProviderProps) {
   const [own] = useState(() => (stores ? null : createEasyChartStores({ storage })))
-  const value = stores ?? (own as EasyChartStores)
+  const [interaction] = useState(createChartInteractionStore)
+  const given = stores ?? (own as EasyChartStores)
+  const value = useMemo<ProvidedEasyChartStores>(
+    () => (given.chartInteraction ? (given as ProvidedEasyChartStores) : { ...given, chartInteraction: interaction }),
+    [given, interaction]
+  )
   return <EasyChartContext.Provider value={value}>{children}</EasyChartContext.Provider>
 }
 
 /** Stores from the nearest provider, or null outside one. */
-export function useOptionalEasyChartStores(): EasyChartStores | null {
+export function useOptionalEasyChartStores(): ProvidedEasyChartStores | null {
   return useContext(EasyChartContext)
 }
 
-export function useEasyChartStores(): EasyChartStores {
+export function useEasyChartStores(): ProvidedEasyChartStores {
   const stores = useContext(EasyChartContext)
   if (!stores) throw new Error('EasyChart hooks must be used inside <EasyChartProvider>.')
   return stores
@@ -85,4 +94,10 @@ export function useDrawings(): DrawingsSlice
 export function useDrawings<U>(selector: (state: DrawingsSlice) => U): U
 export function useDrawings<U>(selector?: (state: DrawingsSlice) => U) {
   return useStore(useEasyChartStores().drawings, selector ?? (identity as (state: unknown) => U))
+}
+
+export function useChartInteraction(): ChartInteractionState
+export function useChartInteraction<U>(selector: (state: ChartInteractionState) => U): U
+export function useChartInteraction<U>(selector?: (state: ChartInteractionState) => U) {
+  return useStore(useEasyChartStores().chartInteraction, selector ?? (identity as (state: unknown) => U))
 }

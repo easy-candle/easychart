@@ -133,6 +133,16 @@ type IndicatorInputCommon = {
   tooltip?: string
   /** Inputs with the same group are listed together under this heading. */
   group?: string
+  /**
+   * Inputs with the same `inline` id (within a group) share one row in the settings dialog, at
+   * the place of the first of them, each with its label before its field.
+   */
+  inline?: string
+  /**
+   * Ask for this value when the indicator is added (`confirmIndicatorInputs`): inputs with `pick`
+   * are picked on the chart, the others open the settings dialog.
+   */
+  confirm?: boolean
 }
 
 export type IndicatorInput =
@@ -142,6 +152,8 @@ export type IndicatorInput =
       min?: number
       max?: number
       step?: number
+      /** The value is a price: the settings dialog offers to pick it on the chart. */
+      pick?: boolean
     })
   | (IndicatorInputCommon & {
       type: 'select'
@@ -168,6 +180,8 @@ export type IndicatorInput =
       type: 'time'
       /** UNIX milliseconds. */
       defaultValue: number
+      /** The settings dialog offers to pick the bar time on the chart. */
+      pick?: boolean
     })
 
 export type StudyPane = 'price' | 'oscillator'

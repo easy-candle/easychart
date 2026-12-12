@@ -83,11 +83,14 @@ export function OpacitySlider({
 export function ColorPickerPopup({
   label,
   value,
-  onChange
+  onChange,
+  hideLabel = false
 }: {
   label: string
   value: string
   onChange: (color: string) => void
+  /** Leave the label out (the host shows it); it stays the button's accessible name. */
+  hideLabel?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -113,7 +116,7 @@ export function ColorPickerPopup({
 
   return (
     <label className="flex min-w-0 flex-1 flex-col gap-0.5">
-      <FieldLabel>{label}</FieldLabel>
+      {hideLabel ? null : <FieldLabel>{label}</FieldLabel>}
       <div className="relative" ref={rootRef}>
         <button
           type="button"

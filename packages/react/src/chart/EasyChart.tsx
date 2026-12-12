@@ -51,6 +51,7 @@ import {
 } from '@easy-candle/easychart-core/chart/chartTypes'
 import { LegendPaneContext, PaneLegendSlots, type LegendPane } from './paneLegends'
 import { StudyCursorContext, createCursorTimeStore, type StudyCursorValue } from './studyCursor'
+import { PointPickBanner, pickedPointAt } from './pointPick'
 import { alignBandBars, BandFillPrimitive } from '@easy-candle/easychart-core/chart/bandFillPrimitive'
 import { BackgroundPrimitive } from '@easy-candle/easychart-core/chart/backgroundPrimitive'
 import { DotPlotPrimitive, type DotShape } from '@easy-candle/easychart-core/chart/dotPlotPrimitive'
@@ -567,6 +568,16 @@ function EasyChartView({
       if (emitter.has('crosshair')) emitter.emit('crosshair', toEvent(param))
     }
     const onClick = (param: MouseEventParams<Time>): void => {
+      // A pick waiting for a point takes a click in the price pane.
+      const interaction = chartStores.chartInteraction
+      if (interaction.getState().pick && param.point && (param.paneIndex ?? 0) === 0) {
+        const price = seriesRef.current?.coordinateToPrice(param.point.y)
+        const point = pickedPointAt(param.logical, price, rangeCandlesRef.current, rangeIntervalRef.current, pricePrecisionRef.current)
+        if (point) {
+          interaction.getState().finishPick(point)
+          return
+        }
+      }
       if (emitter.has('click')) emitter.emit('click', toEvent(param))
     }
     chart.subscribeCrosshairMove(onMove)
@@ -575,7 +586,7 @@ function EasyChartView({
       chart.unsubscribeCrosshairMove(onMove)
       chart.unsubscribeClick(onClick)
     }
-  }, [chartReady, emitter])
+  }, [chartReady, emitter, chartStores.chartInteraction])
 
   useEffect(() => {
     onPriceScaleWidthChangeRef.current = onPriceScaleWidthChange
@@ -1971,6 +1982,7 @@ function EasyChartView({
               scene={smcScene}
             />
           )}
+          <PointPickBanner store={chartStores.chartInteraction} container={containerRef.current} />
           <ChartLayers
             chart={chartReady.chart}
             series={chartReady.series}
