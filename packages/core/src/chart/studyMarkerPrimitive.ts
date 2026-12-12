@@ -71,7 +71,8 @@ export function placeMarkers(
   return placed
 }
 
-function drawShape(ctx: CanvasRenderingContext2D, shape: StudyMarkerShape, x: number, y: number, s: number): void {
+/** Draw a marker shape centred on (x, y), `s` pixels tall, with the current fill and stroke. */
+export function drawMarkerShape(ctx: CanvasRenderingContext2D, shape: StudyMarkerShape, x: number, y: number, s: number): void {
   const h = s / 2
   ctx.beginPath()
   switch (shape) {
@@ -237,7 +238,7 @@ export class StudyMarkerPrimitive implements ISeriesPrimitive<Time> {
         const { marker } = item
         ctx.fillStyle = marker.color
         ctx.strokeStyle = marker.color
-        if (item.size) drawShape(ctx, marker.shape, item.x * hr, item.y * vr, item.size * vr)
+        if (item.size) drawMarkerShape(ctx, marker.shape, item.x * hr, item.y * vr, item.size * vr)
         if (marker.text && item.textY != null) {
           ctx.fillStyle = marker.textColor ?? marker.color
           marker.text.split('\n').forEach((line, index) => {

@@ -11,6 +11,7 @@ import {
 } from '@easy-candle/easychart-react'
 import type { DrawTool } from '@easy-candle/easychart-core/chart/drawingGeometry'
 import { sampleCandles } from './sampleCandles'
+import { buildDrawingsDemo, drawingsOverlays, nudgeOneLabel } from './drawingsDemo'
 
 const EVENT_TYPES: EasyChartEventType[] = [
   'indicatorAdded',
@@ -89,6 +90,28 @@ export function App(): React.JSX.Element {
   const [layoutText, setLayoutText] = useState('')
   const [watermark, setWatermark] = useState(true)
   const [screenshot, setScreenshot] = useState<string | null>(null)
+  const [studyDrawings, setStudyDrawings] = useState(true)
+  const [boxLayer, setBoxLayer] = useState<'above' | 'below'>('above')
+  const [drawingsState, setDrawingsState] = useState(() => buildDrawingsDemo(candles))
+  const [nudges, setNudges] = useState(0)
+  const [autoNudge, setAutoNudge] = useState(false)
+  const externalOverlays = useMemo(
+    () => (studyDrawings ? drawingsOverlays(drawingsState, boxLayer) : undefined),
+    [studyDrawings, drawingsState, boxLayer]
+  )
+
+  // Replay-like updates: one label changes per tick, the rest keep their objects.
+  useEffect(() => {
+    if (!autoNudge) return undefined
+    const timer = window.setInterval(() => {
+      setNudges((count) => {
+        const next = count + 1
+        setDrawingsState((state) => nudgeOneLabel(state, candles, next))
+        return next
+      })
+    }, 200)
+    return () => window.clearInterval(timer)
+  }, [autoNudge, candles])
 
   const lastBar = candles[candles.length - 1]
   const firstDrawingId = (): string | undefined => chartRef.current?.drawings.list()[0]?.drawing.id
@@ -206,6 +229,54 @@ export function App(): React.JSX.Element {
             )}
           </Section>
 
+          <Section title="Study drawings (overlay)">
+            <button type="button" style={button} onClick={() => setStudyDrawings((on) => !on)}>
+              drawings: {studyDrawings ? 'on' : 'off'}
+            </button>
+            <button
+              type="button"
+              style={button}
+              onClick={() => setBoxLayer((layer) => (layer === 'above' ? 'below' : 'above'))}
+            >
+              boxes: {boxLayer} candles
+            </button>
+            <button
+              type="button"
+              style={button}
+              onClick={() => {
+                const next = nudges + 1
+                setNudges(next)
+                setDrawingsState((state) => nudgeOneLabel(state, candles, next))
+                setResult(`changed 1 of ${drawingsState.labels.length} labels`)
+              }}
+            >
+              change one label
+            </button>
+            <button type="button" style={button} onClick={() => setAutoNudge((on) => !on)}>
+              auto change: {autoNudge ? 'on' : 'off'}
+            </button>
+            <button
+              type="button"
+              style={button}
+              onClick={() => {
+                setDrawingsState((state) => ({ ...state, labels: state.labels.slice(0, -1) }))
+                setResult('removed the last label')
+              }}
+            >
+              remove last label
+            </button>
+            <button
+              type="button"
+              style={button}
+              onClick={() => {
+                setNudges(0)
+                setDrawingsState(buildDrawingsDemo(candles))
+              }}
+            >
+              reset
+            </button>
+          </Section>
+
           <Section title="Replay">
             {act('start (200 bars back)', (c) => c.replay.start({ from: candles[candles.length - 200].time }))}
             {act('play', (c) => c.replay.play())}
@@ -300,6 +371,7 @@ export function App(): React.JSX.Element {
               theme={theme}
               pricePrecision={5}
               watermarkUrl={watermark ? themedWordmarkUrl(theme) : null}
+              externalOverlays={externalOverlays}
             >
               <DrawingLayer />
             </EasyChart>

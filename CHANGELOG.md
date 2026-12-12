@@ -5,6 +5,10 @@ Versions follow [Semantic Versioning](https://semver.org): within a major versio
 
 ## [Unreleased]
 
+- Study overlays gain drawings: `labels` (text in a bubble or next to a shape, at a price or above / below the bar, with size, colors, text align and a `tooltip` shown on hover), `lines` (two points, `extend` none / left / right / both, solid, dotted, dashed or arrow styles, width), `boxes` (border, background, `extend`, text with align, vertical align, wrap, size or `auto` fit), `lineFills` (the area between two lines, extended as they are) and `polylines` (straight or curved, open or closed, with a fill). Points are placed by `time` (between bars and past the last bar too) or by bar `index`. Each drawing sits above or below the candles (`layer`), in the price pane or the overlay's own pane; a pane with drawings only scales to them.
+- Drawings are matched by `id` between updates: items that are the same objects as before are not prepared again, so a replay step that changes one label does not rebuild the others. New `StudyDrawingPrimitive`, `KeyedDrawingCache` (incremental add / update / delete by id), `drawingsPriceRange` and geometry helpers (`extendedSegment`, `clipSegment`, `boxRect`, `lineFillPolygon`, `curveSegments`, `wrapText`, `labelLayout`). `drawMarkerShape` is now exported from `studyMarkerPrimitive`.
+- The playground shows study drawings, with buttons to move boxes under the candles and to change one label at a time.
+
 ## [1.3.0]
 
 - Indicator inputs gain three types: `text` (a single line, or a text area with `multiline`), `color` (`#RRGGBB` or `#RRGGBBAA`, edited with the color and opacity picker) and `time` (UNIX milliseconds, edited as a date and a time in the chart time zone, with its UTC offset shown). `coerceIndicatorInput` and `mergeIndicatorSettings` validate them.

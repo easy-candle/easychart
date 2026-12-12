@@ -177,6 +177,145 @@ export type StudyBarColor = {
   color: string
 }
 
+/** Where a drawing sits: `below` the candles (or the study's lines) or `above` them. Default `above`. */
+export type DrawingLayer = 'below' | 'above'
+
+/**
+ * A point of a drawing. Give `time` (UNIX seconds; times between bars are interpolated and times
+ * past the last bar are extrapolated by the bar interval) or `index` (the bar's position in the
+ * chart's candles, fractional and past-the-end values allowed). `index` wins when both are given.
+ */
+export type DrawingPoint = {
+  time?: number
+  index?: number
+  price: number
+}
+
+/** Which ends of a line (or sides of a box) run to the edge of the pane. */
+export type DrawingExtend = 'none' | 'left' | 'right' | 'both'
+
+export type DrawingStrokeStyle = 'solid' | 'dotted' | 'dashed'
+
+export type DrawingTextAlign = 'left' | 'center' | 'right'
+
+export type DrawingTextVerticalAlign = 'top' | 'middle' | 'bottom'
+
+/** Named size, or a font size in CSS pixels. `auto` (boxes only) fits the text to the box. */
+export type DrawingTextSize = StudyMarkerSize | 'auto' | number
+
+export type DrawingFont = 'sans' | 'monospace'
+
+/**
+ * `label*` styles draw a bubble with the text, its pointer on the point (`labelDown` sits above the
+ * point and points down). Marker shapes draw the shape on the point with the text above it. `none`
+ * draws the text alone, centred on the point; `textOutline` draws it with an outline in `color`.
+ */
+export type StudyLabelShape =
+  | 'labelUp'
+  | 'labelDown'
+  | 'labelLeft'
+  | 'labelRight'
+  | 'labelUpperLeft'
+  | 'labelUpperRight'
+  | 'labelLowerLeft'
+  | 'labelLowerRight'
+  | 'labelCenter'
+  | 'circle'
+  | 'square'
+  | 'diamond'
+  | 'triangleUp'
+  | 'triangleDown'
+  | 'arrowUp'
+  | 'arrowDown'
+  | 'cross'
+  | 'xcross'
+  | 'flag'
+  | 'none'
+  | 'textOutline'
+
+/** Text in a bubble or next to a shape, anchored to a point. */
+export type StudyLabel = {
+  id: string
+  point: DrawingPoint
+  /**
+   * `price` (default) anchors at `point.price`; `aboveBar` / `belowBar` at the high / low of the bar
+   * at the point's time or index (falls back to `point.price` when there is no bar there).
+   */
+  anchor?: 'price' | 'aboveBar' | 'belowBar'
+  text?: string
+  shape?: StudyLabelShape
+  size?: DrawingTextSize
+  /** Bubble or shape color. */
+  color?: string
+  textColor?: string
+  textAlign?: DrawingTextAlign
+  font?: DrawingFont
+  /** Shown when the pointer is over the label. */
+  tooltip?: string
+  layer?: DrawingLayer
+}
+
+export type DrawingLineStyleName = DrawingStrokeStyle | 'arrowLeft' | 'arrowRight' | 'arrowBoth'
+
+/** A straight line between two points. `arrowLeft` puts an arrow head on `from`, `arrowRight` on `to`. */
+export type StudyLine = {
+  id: string
+  from: DrawingPoint
+  to: DrawingPoint
+  extend?: DrawingExtend
+  color?: string
+  width?: number
+  style?: DrawingLineStyleName
+  layer?: DrawingLayer
+}
+
+/** A rectangle between two corners, with optional text inside. */
+export type StudyBox = {
+  id: string
+  /** One corner (usually top left). */
+  from: DrawingPoint
+  /** The opposite corner. */
+  to: DrawingPoint
+  /** `left` / `right` run the box to that edge of the pane. */
+  extend?: DrawingExtend
+  borderColor?: string
+  borderWidth?: number
+  borderStyle?: DrawingStrokeStyle
+  background?: string
+  text?: string
+  textColor?: string
+  textSize?: DrawingTextSize
+  textAlign?: DrawingTextAlign
+  textVerticalAlign?: DrawingTextVerticalAlign
+  /** Wrap the text to the box width. Default false (one line per `\n`). */
+  textWrap?: boolean
+  font?: DrawingFont
+  layer?: DrawingLayer
+}
+
+/** The area between two lines of the same overlay, extended as the lines are. */
+export type StudyLineFill = {
+  id: string
+  /** `StudyLine` ids. Nothing is drawn while either is missing. */
+  line1: string
+  line2: string
+  color: string
+  layer?: DrawingLayer
+}
+
+/** Connected points: straight or curved, open or closed, with an optional fill. */
+export type StudyPolyline = {
+  id: string
+  points: DrawingPoint[]
+  curved?: boolean
+  closed?: boolean
+  color?: string
+  width?: number
+  style?: DrawingLineStyleName
+  fillColor?: string
+  layer?: DrawingLayer
+}
+
 export type StudyOverlay = {
   id: string
   type: 'study'
@@ -193,6 +332,15 @@ export type StudyOverlay = {
   backgrounds?: StudyBackground[]
   /** Candle colors. Only applied for overlays on the price pane. */
   barColors?: StudyBarColor[]
+  /**
+   * Drawings, in the overlay's pane. Items are matched by `id` between updates: keep unchanged
+   * items as the same objects and only changed ones are prepared again. Later items draw on top.
+   */
+  labels?: StudyLabel[]
+  lines?: StudyLine[]
+  boxes?: StudyBox[]
+  lineFills?: StudyLineFill[]
+  polylines?: StudyPolyline[]
 }
 
 export type StudyIndicatorDefinition = {
