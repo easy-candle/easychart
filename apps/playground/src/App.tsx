@@ -12,6 +12,7 @@ import {
 import type { DrawTool } from '@easy-candle/easychart-core/chart/drawingGeometry'
 import { sampleCandles } from './sampleCandles'
 import { buildDrawingsDemo, drawingsOverlays, nudgeOneLabel } from './drawingsDemo'
+import { TABLE_POSITIONS, buildTablesDemo, tablesOverlays, tickTablesDemo } from './tablesDemo'
 
 const EVENT_TYPES: EasyChartEventType[] = [
   'indicatorAdded',
@@ -95,10 +96,25 @@ export function App(): React.JSX.Element {
   const [drawingsState, setDrawingsState] = useState(() => buildDrawingsDemo(candles))
   const [nudges, setNudges] = useState(0)
   const [autoNudge, setAutoNudge] = useState(false)
-  const externalOverlays = useMemo(
-    () => (studyDrawings ? drawingsOverlays(drawingsState, boxLayer) : undefined),
+  const [tablesOn, setTablesOn] = useState(true)
+  const [tablesState, setTablesState] = useState(() => buildTablesDemo(candles))
+  const [autoTick, setAutoTick] = useState(false)
+  const drawingOverlayList = useMemo(
+    () => (studyDrawings ? drawingsOverlays(drawingsState, boxLayer) : []),
     [studyDrawings, drawingsState, boxLayer]
   )
+  const tableOverlayList = useMemo(() => (tablesOn ? tablesOverlays(tablesState) : []), [tablesOn, tablesState])
+  const externalOverlays = useMemo(() => {
+    const list = [...drawingOverlayList, ...tableOverlayList]
+    return list.length ? list : undefined
+  }, [drawingOverlayList, tableOverlayList])
+
+  // Replay-like table updates: one cell changes per tick.
+  useEffect(() => {
+    if (!autoTick) return undefined
+    const timer = window.setInterval(() => setTablesState((state) => tickTablesDemo(state)), 200)
+    return () => window.clearInterval(timer)
+  }, [autoTick])
 
   // Replay-like updates: one label changes per tick, the rest keep their objects.
   useEffect(() => {
@@ -274,6 +290,37 @@ export function App(): React.JSX.Element {
               }}
             >
               reset
+            </button>
+          </Section>
+
+          <Section title="Tables and candles (overlay)">
+            <button type="button" style={button} onClick={() => setTablesOn((on) => !on)}>
+              tables + candles: {tablesOn ? 'on' : 'off'}
+            </button>
+            <button
+              type="button"
+              style={button}
+              onClick={() =>
+                setTablesState((state) => ({
+                  ...state,
+                  position: TABLE_POSITIONS[(TABLE_POSITIONS.indexOf(state.position) + 1) % TABLE_POSITIONS.length] ?? 'topRight'
+                }))
+              }
+            >
+              table: {tablesState.position}
+            </button>
+            <button
+              type="button"
+              style={button}
+              onClick={() => setTablesState((state) => ({ ...state, style: state.style === 'candle' ? 'bar' : 'candle' }))}
+            >
+              pane style: {tablesState.style}
+            </button>
+            <button type="button" style={button} onClick={() => setTablesState((state) => tickTablesDemo(state))}>
+              change one cell
+            </button>
+            <button type="button" style={button} onClick={() => setAutoTick((on) => !on)}>
+              auto change: {autoTick ? 'on' : 'off'}
             </button>
           </Section>
 

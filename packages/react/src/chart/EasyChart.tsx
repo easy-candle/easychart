@@ -59,6 +59,8 @@ import {
   drawingsPriceRange,
   type StudyDrawingSet
 } from '@easy-candle/easychart-core/chart/studyDrawingPrimitive'
+import { StudyTablePrimitive } from '@easy-candle/easychart-core/chart/studyTablePrimitive'
+import { StudyCandlePrimitive, candlePlotsAnchorPrice } from '@easy-candle/easychart-core/chart/studyCandlePrimitive'
 import { ImageWatermarkPrimitive } from '@easy-candle/easychart-core/chart/imageWatermarkPrimitive'
 import {
   gapAwareRows,
@@ -69,6 +71,7 @@ import {
 } from '@easy-candle/easychart-core/chart/overlaySeriesUpdate'
 import {
   HISTOGRAM_PALETTE,
+  type StudyCandlePlot,
   type StudyFill,
   type StudyLevel,
   type StudyMarker,
@@ -76,7 +79,8 @@ import {
   type StudyPoint,
   type StudyPointRole,
   type StudyScale,
-  type StudyStyle
+  type StudyStyle,
+  type StudyTable
 } from '@easy-candle/easychart-core/indicators/studyTypes'
 import {
   DEFAULT_EDGE_THRESHOLD,
@@ -466,6 +470,8 @@ function EasyChartView({
   const studyMarkerRef = useRef<Map<string, { host: ISeriesApi<SeriesType>; primitive: StudyMarkerPrimitive }>>(new Map())
   const backgroundRef = useRef<Map<string, { host: ISeriesApi<SeriesType>; primitive: BackgroundPrimitive }>>(new Map())
   const studyDrawingRef = useRef<Map<string, { host: ISeriesApi<SeriesType>; primitive: StudyDrawingPrimitive }>>(new Map())
+  const studyTableRef = useRef<Map<string, { host: ISeriesApi<SeriesType>; primitive: StudyTablePrimitive }>>(new Map())
+  const studyCandleRef = useRef<Map<string, { host: ISeriesApi<SeriesType>; primitive: StudyCandlePrimitive }>>(new Map())
   /** Candle colors from overlays, by bar time, and the arrays they came from (to skip unchanged updates). */
   const barColorsRef = useRef<Map<number, string>>(new Map())
   const barColorSourcesRef = useRef<unknown[]>([])
@@ -904,7 +910,7 @@ function EasyChartView({
     levelLineRef.current.set(key, { host, signature, lines })
   }
 
-  function syncAttached<P extends StudyMarkerPrimitive | BackgroundPrimitive | StudyDrawingPrimitive>(
+  function syncAttached<P extends StudyMarkerPrimitive | BackgroundPrimitive | StudyDrawingPrimitive | StudyTablePrimitive | StudyCandlePrimitive>(
     map: Map<string, { host: ISeriesApi<SeriesType>; primitive: P }>,
     key: string,
     host: ISeriesApi<SeriesType>,
@@ -929,7 +935,7 @@ function EasyChartView({
     return entry.primitive
   }
 
-  function dropAttached<P extends StudyMarkerPrimitive | BackgroundPrimitive | StudyDrawingPrimitive>(
+  function dropAttached<P extends StudyMarkerPrimitive | BackgroundPrimitive | StudyDrawingPrimitive | StudyTablePrimitive | StudyCandlePrimitive>(
     map: Map<string, { host: ISeriesApi<SeriesType>; primitive: P }>,
     wanted: Set<string>
   ): void {
@@ -1049,9 +1055,13 @@ function EasyChartView({
       drawings?: StudyDrawingSet
       /** Drawings widen the price scale where nothing else sets it. */
       drawingAutoscale?: boolean
+      tables?: StudyTable[]
+      candles?: StudyCandlePlot[]
     }> = []
     const wantedMarkers = new Set<string>()
     const wantedDrawings = new Set<string>()
+    const wantedTables = new Set<string>()
+    const wantedCandles = new Set<string>()
     const wantedBackgrounds = new Set<string>()
     const barColorOverlays: StudyOverlay[] = []
     const liveOscillators = new Set<string>()
@@ -1202,7 +1212,9 @@ function EasyChartView({
           (overlay.lineFills?.length ?? 0) +
           (overlay.polylines?.length ?? 0) >
         0
-      if (hasMarkers || hasBackgrounds || hasDrawings) {
+      const hasTables = (overlay.tables?.length ?? 0) > 0
+      const hasCandles = (overlay.candles?.length ?? 0) > 0
+      if (hasMarkers || hasBackgrounds || hasDrawings || hasTables || hasCandles) {
         // On the price pane the candles host them; elsewhere a line of the overlay, or a hidden line.
         let attachHost: string | null = overlay.pane === 'price' ? null : hostKey
         if (overlay.pane !== 'price' && !attachHost) {
@@ -1222,6 +1234,11 @@ function EasyChartView({
           const range = hasDrawings && last ? drawingsPriceRange(overlay) : null
           if (last && range && ![...prices.values()].some(Number.isFinite)) {
             prices.set(last.time, (range.min + range.max) / 2)
+          }
+          // Candles alone: the same, inside the last candle.
+          const candleAnchor = hasCandles && last ? candlePlotsAnchorPrice(overlay.candles) : null
+          if (last && candleAnchor != null && ![...prices.values()].some(Number.isFinite)) {
+            prices.set(last.time, candleAnchor)
           }
           lines.push({
             key: attachHost,
@@ -1255,6 +1272,14 @@ function EasyChartView({
             },
             drawingAutoscale: overlay.pane !== 'price'
           })
+        }
+        if (hasTables) {
+          wantedTables.add(overlay.id)
+          attachments.push({ key: overlay.id, hostKey: attachHost, tables: overlay.tables })
+        }
+        if (hasCandles) {
+          wantedCandles.add(overlay.id)
+          attachments.push({ key: overlay.id, hostKey: attachHost, candles: overlay.candles })
         }
       }
       if (overlay.pane === 'price' && overlay.barColors?.length) barColorOverlays.push(overlay)
@@ -1364,6 +1389,8 @@ function EasyChartView({
     dropAttached(studyMarkerRef.current, wantedMarkers)
     dropAttached(backgroundRef.current, wantedBackgrounds)
     dropAttached(studyDrawingRef.current, wantedDrawings)
+    dropAttached(studyTableRef.current, wantedTables)
+    dropAttached(studyCandleRef.current, wantedCandles)
     for (const item of attachments) {
       const host = item.hostKey ? map.get(item.hostKey) : seriesRef.current
       if (!host) continue
@@ -1381,6 +1408,17 @@ function EasyChartView({
           host,
           () => new StudyDrawingPrimitive({ timeline: drawingTimeline, autoscale })
         ).setDrawings(item.drawings)
+      }
+      if (item.tables) {
+        syncAttached(studyTableRef.current, item.key, host, () => new StudyTablePrimitive()).setTables(item.tables)
+      }
+      if (item.candles) {
+        syncAttached(
+          studyCandleRef.current,
+          item.key,
+          host,
+          () => new StudyCandlePrimitive({ timeline: drawingTimeline })
+        ).setPlots(item.candles)
       }
     }
     syncBarColors(barColorOverlays)
@@ -1543,6 +1581,8 @@ function EasyChartView({
       histogramSeriesRef.current.clear()
       dotPlotRef.current.clear()
       studyDrawingRef.current.clear()
+      studyTableRef.current.clear()
+      studyCandleRef.current.clear()
       markersRef.current = null
       watermarkRef.current = null
       imageWatermarkRef.current = null

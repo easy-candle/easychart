@@ -316,6 +316,104 @@ export type StudyPolyline = {
   layer?: DrawingLayer
 }
 
+/** Where a table sits in its pane. */
+export type StudyTablePosition =
+  | 'topLeft'
+  | 'topCenter'
+  | 'topRight'
+  | 'middleLeft'
+  | 'middleCenter'
+  | 'middleRight'
+  | 'bottomLeft'
+  | 'bottomCenter'
+  | 'bottomRight'
+
+/** One cell of a table. Columns and rows count from 0. */
+export type StudyTableCell = {
+  column: number
+  row: number
+  /** Lines split on `\n`. */
+  text?: string
+  textColor?: string
+  /** Cell background; the table's `background` shows where unset. */
+  background?: string
+  /** Named size or CSS pixels. Default `normal`. */
+  textSize?: StudyMarkerSize | number
+  textAlign?: DrawingTextAlign
+  textVerticalAlign?: DrawingTextVerticalAlign
+  font?: DrawingFont
+  bold?: boolean
+  italic?: boolean
+  /** Width in percent of the pane width; unset or 0 fits the text. */
+  width?: number
+  /** Height in percent of the pane height; unset or 0 fits the text. */
+  height?: number
+  /** Shown when the pointer is over the cell. */
+  tooltip?: string
+}
+
+/** Cells joined into one: the cell at the start corner gives the text and colors. */
+export type StudyTableMerge = {
+  startColumn: number
+  startRow: number
+  endColumn: number
+  endRow: number
+}
+
+/**
+ * A grid fixed to a corner, edge or the middle of the pane (not to bars or prices). Tables are
+ * matched by `id` between updates: a table that is the same object is not laid out again, and in a
+ * changed table only cells that are new objects are measured again.
+ */
+export type StudyTable = {
+  id: string
+  position: StudyTablePosition
+  columns: number
+  rows: number
+  cells: StudyTableCell[]
+  merges?: StudyTableMerge[]
+  background?: string
+  /** Line around the table. */
+  frameColor?: string
+  frameWidth?: number
+  /** Lines between cells. */
+  borderColor?: string
+  borderWidth?: number
+}
+
+/** Open, high, low and close of one bar of a candle plot, with optional colors for that bar. */
+export type StudyOhlcPoint = {
+  time: number
+  open: number
+  high: number
+  low: number
+  close: number
+  /** Body (candles) or bar color. */
+  color?: string
+  wickColor?: string
+  borderColor?: string
+}
+
+/**
+ * Candles or OHLC bars drawn by a study, at the chart's bar times. Points that are not finite are
+ * skipped. Keep earlier points as the same objects between updates and only new bars are indexed.
+ */
+export type StudyCandlePlot = {
+  id: string
+  style: 'candle' | 'bar'
+  data: StudyOhlcPoint[]
+  /** Color of bars that close at or above their open. Default `#26A69A`. */
+  upColor?: string
+  /** Color of bars that close below their open. Default `#EF5350`. */
+  downColor?: string
+  /** Wick color of every bar (default: the body color). */
+  wickColor?: string
+  /** Body border color of every candle (default: the body color). */
+  borderColor?: string
+  visible?: boolean
+  layer?: DrawingLayer
+}
+
 export type StudyOverlay = {
   id: string
   type: 'study'
@@ -341,6 +439,10 @@ export type StudyOverlay = {
   boxes?: StudyBox[]
   lineFills?: StudyLineFill[]
   polylines?: StudyPolyline[]
+  /** Tables fixed to the pane, matched by `id` like drawings. Later tables draw on top. */
+  tables?: StudyTable[]
+  /** Candles and OHLC bars, in the overlay's pane. They widen its price scale. */
+  candles?: StudyCandlePlot[]
 }
 
 export type StudyIndicatorDefinition = {
