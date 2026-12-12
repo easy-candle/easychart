@@ -5,6 +5,8 @@ Versions follow [Semantic Versioning](https://semver.org): within a major versio
 
 ## [Unreleased]
 
+## [1.5.0]
+
 - Study overlays gain `tables`: grids fixed to one of nine positions in the overlay's pane (`topLeft` … `bottomRight`), drawn above everything else in it. Cells have text (lines split on `\n`), text color, background, size, horizontal and vertical align, font, bold and italic, a `width` / `height` in percent of the pane (or fit to the text) and a `tooltip` shown on hover; `merges` join cells into one; the table has a background, a `frameColor` / `frameWidth` around it and a `borderColor` / `borderWidth` between cells. Tables are matched by `id`: a table that is the same object is not laid out again, and in a changed table only cells that are new objects are measured again; an update that changes nothing does not redraw. New `StudyTablePrimitive`, `layoutTable`, `measureTableCell`, `tableBorderStrips`, `tableSlotAt` and `validTableMerges`.
 - Study overlays gain `candles`: candle or OHLC bar plots (`style: 'candle' | 'bar'`) with open, high, low and close per bar, up and down colors, wick and border colors per plot or per bar, above or below the host series (`layer`), in the price pane or the overlay's own pane. They widen the price scale, and a pane with candles only scales to them. Points are found by bar time; when the earlier points stay the same objects, an update indexes only the new or changed bars, so replay steps stay cheap. New `StudyCandlePrimitive`, `indexCandlePoints`, `candleBodyWidth` and `candlePlotsAnchorPrice`.
 - The playground shows a stats table (with a merged title row) that moves through the nine positions and changes one cell at a time, and a pane of Heikin-Ashi candles or bars with a small table.
