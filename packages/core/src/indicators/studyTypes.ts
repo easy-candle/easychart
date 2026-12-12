@@ -41,7 +41,28 @@ export type HistogramPalette = {
  */
 export type StudyPlotKind = 'line' | 'step' | 'histogram' | 'columns' | 'dots' | 'circles' | 'cross'
 
-export type StudyPlot = {
+/**
+ * How a study value is written on the price scale and in legends. `price` uses `precision`
+ * decimals, `percent` adds `%`, `volume` abbreviates (`1.25K`, `3.4M`).
+ */
+export type StudyValueFormat = {
+  type?: 'price' | 'percent' | 'volume'
+  /** Decimal places. Defaults to the overlay's `precision`, else the chart precision. */
+  precision?: number
+}
+
+/** Where a study value appears besides its own drawing. All default to the values shown. */
+export type StudyValueDisplay = {
+  /** Value in the legend at the cursor (`ActiveIndicatorsLegend` with `showValues`). Default true. */
+  legendValue?: boolean
+  /**
+   * Value in a data window, for hosts that show one (`studyValuesAt(..., 'dataWindow')`).
+   * Default true.
+   */
+  dataWindowValue?: boolean
+}
+
+export type StudyPlot = StudyValueDisplay & {
   id: string
   title: string
   kind: StudyPlotKind
@@ -51,11 +72,30 @@ export type StudyPlot = {
   palette?: HistogramPalette
   /** Second color for a two-tone line (SuperTrend down). */
   downColor?: string
+  /** Scale and legend format of this plot. Defaults to the overlay's `format`. */
+  format?: StudyValueFormat
+  /** Label with the last value on the price scale. Default false. */
+  lastValueVisible?: boolean
+  /** Horizontal line across the pane at the last value. Default false. */
+  priceLine?: boolean
+}
+
+/**
+ * A vertical gradient: `topColor` at `topValue`, `bottomColor` at `bottomValue`, clamped
+ * beyond them. The fill keeps its shape (between its two plots); only its paint changes.
+ */
+export type StudyFillGradient = {
+  topValue: number
+  bottomValue: number
+  topColor: string
+  bottomColor: string
 }
 
 export type StudyFillSegment = {
   time: number
   color: string
+  /** Paint of this bar instead of `color`. */
+  gradient?: StudyFillGradient
 }
 
 export type StudyFill = {
@@ -67,6 +107,10 @@ export type StudyFill = {
   visible?: boolean
   /** Per-bar fill color. Missing times use `color`. */
   segments?: StudyFillSegment[]
+  /** Paint of every bar without a segment of its own, instead of `color`. */
+  gradient?: StudyFillGradient
+  /** Stop the fill where either plot has no value, instead of joining across. Default false. */
+  breakAtGaps?: boolean
 }
 
 export type StudyLevel = {
@@ -398,9 +442,13 @@ export type StudyOhlcPoint = {
  * Candles or OHLC bars drawn by a study, at the chart's bar times. Points that are not finite are
  * skipped. Keep earlier points as the same objects between updates and only new bars are indexed.
  */
-export type StudyCandlePlot = {
+export type StudyCandlePlot = StudyValueDisplay & {
   id: string
   style: 'candle' | 'bar'
+  /** Name in legends and data windows. */
+  title?: string
+  /** Legend format of the four prices. Defaults to the overlay's `format`. */
+  format?: StudyValueFormat
   data: StudyOhlcPoint[]
   /** Color of bars that close at or above their open. Default `#26A69A`. */
   upColor?: string
@@ -426,6 +474,25 @@ export type StudyOverlay = {
   label?: string
   /** Decimal places on the overlay's price scale. Defaults to the chart precision (or 2 with `scale`). */
   precision?: number
+  /** Default value format of the plots (`precision` there wins over the field above). */
+  format?: StudyValueFormat
+  /**
+   * Price scale of the plots: `right` (default, shared with the candles on the price pane),
+   * `left` (shown on the left side), `none` (its own hidden scale: the plots keep their shape
+   * whatever the candles' prices are).
+   */
+  priceScale?: 'right' | 'left' | 'none'
+  /**
+   * Draw order of plot and fill ids, bottom first. Without it, fills draw under every plot and
+   * plots in their own order (columns above lines). Ids not listed keep that default, under the
+   * listed ones.
+   */
+  zOrder?: string[]
+  /**
+   * Instance id whose legend row lists this overlay's values: for hosts that split one study
+   * across panes and give the second part its own id.
+   */
+  legendOf?: string
   markers?: StudyMarker[]
   backgrounds?: StudyBackground[]
   /** Candle colors. Only applied for overlays on the price pane. */

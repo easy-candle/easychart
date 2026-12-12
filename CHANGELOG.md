@@ -5,6 +5,13 @@ Versions follow [Semantic Versioning](https://semver.org): within a major versio
 
 ## [Unreleased]
 
+- Study values at the cursor: `ActiveIndicatorsLegend` takes `showValues`, which writes each study's plot values on the bar under the crosshair (else the last bar) after its name, in the plot colors; candle plots give O, H, L and C. New `studyValuesAt` and `formatStudyValue` (`indicators/studyValues`) for hosts that show the values elsewhere (a data window), and `useStudyCursor()`, which gives the study overlays and the cursor's bar inside an `EasyChart` (legend, pane legend and children) and re-renders only when that bar changes. Plots and candle plots take `legendValue` and `dataWindowValue` (default true); candle plots take a `title`. An overlay may name another instance in `legendOf`, so a host that splits one study across panes shows both parts in one legend row.
+- Value formats: plots, candle plots and overlays take `format` (`type` `price`, `percent` or `volume`, and `precision`), used on the price scale and in legends.
+- Plots take `lastValueVisible` (a label with the last value on the price scale) and `priceLine` (a line across the pane at it).
+- Overlays take `priceScale`: `right` (default), `left` (the chart shows its left scale while such a study is on it) or `none` (a hidden scale of the study's own).
+- Overlays take `zOrder`: plot and fill ids, bottom first. Listed plots are drawn above the others in that order, and a listed fill is drawn at its place in it instead of under every plot.
+- Fills take a vertical `gradient` (`topValue`, `bottomValue`, `topColor`, `bottomColor`), for the whole fill or per segment, and `breakAtGaps`, which stops the fill where either plot has no value instead of joining across. `alignBandBars` takes these as options; `BandFillPrimitive` takes a z-order (`bottom` or `normal`).
+
 ## [1.5.0]
 
 - Study overlays gain `tables`: grids fixed to one of nine positions in the overlay's pane (`topLeft` … `bottomRight`), drawn above everything else in it. Cells have text (lines split on `\n`), text color, background, size, horizontal and vertical align, font, bold and italic, a `width` / `height` in percent of the pane (or fit to the text) and a `tooltip` shown on hover; `merges` join cells into one; the table has a background, a `frameColor` / `frameWidth` around it and a `borderColor` / `borderWidth` between cells. Tables are matched by `id`: a table that is the same object is not laid out again, and in a changed table only cells that are new objects are measured again; an update that changes nothing does not redraw. New `StudyTablePrimitive`, `layoutTable`, `measureTableCell`, `tableBorderStrips`, `tableSlotAt` and `validTableMerges`.

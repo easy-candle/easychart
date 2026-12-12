@@ -4,6 +4,8 @@ import IndicatorStyleDialog from './IndicatorStyleDialog'
 import SessionIndicatorSettings from './SessionIndicatorSettings'
 import { catalogIdOf, getIndicator, migrateActiveIndicatorIds, nextInstanceId } from '@easy-candle/easychart-core/indicators'
 import { sessionsActiveAt } from '@easy-candle/easychart-core/tradingSessions'
+import { studyValuesAt, type StudyValueRow } from '@easy-candle/easychart-core/indicators/studyValues'
+import { useStudyCursor } from '../chart/studyCursor'
 import {
   commitIndicatorMigration,
   legendListsId,
@@ -29,9 +31,37 @@ export type ActiveIndicatorsLegendProps = {
   playheadTime: number | null
   /** Notes by instance id. */
   statusByInstance?: Readonly<Record<string, IndicatorStatus>>
+  /**
+   * After each study's name, its plot values on the bar under the crosshair (else the last bar),
+   * as plots without `legendValue: false` give them. Inside an `EasyChart` only.
+   */
+  showValues?: boolean
 }
 
-export default function ActiveIndicatorsLegend({ playheadTime, statusByInstance }: ActiveIndicatorsLegendProps) {
+/** A study's values at the cursor: its own overlay and those that name it in `legendOf`. */
+function LegendValues({ instanceId }: { instanceId: string }) {
+  const cursor = useStudyCursor()
+  if (!cursor || cursor.time == null) return null
+  const time = cursor.time
+  const rows: StudyValueRow[] = []
+  for (const overlay of cursor.overlays) {
+    if (overlay.id !== instanceId && overlay.legendOf !== instanceId) continue
+    rows.push(...studyValuesAt(overlay, time, 'legend', cursor.pricePrecision))
+  }
+  if (rows.length === 0) return null
+  return (
+    <span className="ml-1.5 tabular-nums" data-testid="legend-values">
+      {rows.map((row, index) => (
+        <span key={`${row.id}:${row.label ?? ''}:${index}`} className="ml-1" title={row.title || undefined}>
+          {row.label ? <span className="text-zinc-500">{row.label} </span> : null}
+          <span style={{ color: row.color }}>{row.text}</span>
+        </span>
+      ))}
+    </span>
+  )
+}
+
+export default function ActiveIndicatorsLegend({ playheadTime, statusByInstance, showValues = false }: ActiveIndicatorsLegendProps) {
   const stores = useEasyChartStores()
   const activeIndicators = useIndicators((s) => s.activeIndicators)
   // Re-render when the host's catalog entries change.
@@ -93,6 +123,7 @@ export default function ActiveIndicatorsLegend({ playheadTime, statusByInstance 
                   </span>
                 ))
               : null}
+            {showValues && definition.kind === 'study' ? <LegendValues instanceId={instanceId} /> : null}
             {status ? (
               <span
                 title={status.detail ?? status.text}

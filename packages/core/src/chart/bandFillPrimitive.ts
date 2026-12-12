@@ -9,11 +9,23 @@ import type {
   Time
 } from 'lightweight-charts'
 
+/** A vertical gradient: `topColor` at `topValue`, `bottomColor` at `bottomValue`. */
+export type BandFillGradient = {
+  topValue: number
+  bottomValue: number
+  topColor: string
+  bottomColor: string
+}
+
 export type BandFillBar = {
   time: number
   upper: number
   lower: number
   color: string
+  /** Paint instead of `color`. */
+  gradient?: BandFillGradient
+  /** The bar before had no value on one of the plots: the fill stops there. */
+  breakBefore?: boolean
 }
 
 export type BandFillPoint = {
@@ -24,40 +36,68 @@ export type BandFillPoint = {
 export type BandFillSegment = {
   time: number
   color: string
+  gradient?: BandFillGradient
 }
+
+export type BandFillOptions = {
+  /** Paint of bars without a segment, instead of the color. */
+  gradient?: BandFillGradient
+  /** Stop the fill where either plot has no value, instead of joining across. */
+  breakAtGaps?: boolean
+}
+
+type ViewGradient = { topY: number; bottomY: number; topColor: string; bottomColor: string }
 
 type ViewPoint = {
   x: number
   upperY: number
   lowerY: number
   color: string
+  gradient?: ViewGradient
+  breakBefore?: boolean
 }
 
-/** Pair two plots by time. Per-bar `segments` override the fill color. */
+/** Pair two plots by time. Per-bar `segments` override the fill color (or gradient). */
 export function alignBandBars(
   from: readonly BandFillPoint[],
   to: readonly BandFillPoint[],
   color: string,
-  segments?: readonly BandFillSegment[]
+  segments?: readonly BandFillSegment[],
+  options: BandFillOptions = {}
 ): BandFillBar[] {
   const toByTime = new Map<number, number>()
   for (const point of to) toByTime.set(point.time, point.value)
-  const colorByTime = new Map<number, string>()
+  const segmentByTime = new Map<number, BandFillSegment>()
   if (segments) {
-    for (const segment of segments) colorByTime.set(segment.time, segment.color)
+    for (const segment of segments) segmentByTime.set(segment.time, segment)
   }
   const bars: BandFillBar[] = []
+  let gap = false
   for (const point of from) {
     const other = toByTime.get(point.time)
-    if (other == null || !Number.isFinite(point.value) || !Number.isFinite(other)) continue
-    bars.push({
+    if (other == null || !Number.isFinite(point.value) || !Number.isFinite(other)) {
+      gap = bars.length > 0
+      continue
+    }
+    const segment = segmentByTime.get(point.time)
+    const gradient = segment ? segment.gradient : options.gradient
+    const bar: BandFillBar = {
       time: point.time,
       upper: Math.max(point.value, other),
       lower: Math.min(point.value, other),
-      color: colorByTime.get(point.time) ?? color
-    })
+      color: segment?.color ?? color
+    }
+    if (gradient) bar.gradient = gradient
+    if (gap && options.breakAtGaps) bar.breakBefore = true
+    gap = false
+    bars.push(bar)
   }
   return bars
+}
+
+function sameGradient(a: ViewGradient | undefined, b: ViewGradient | undefined): boolean {
+  if (!a || !b) return a === b
+  return a.topY === b.topY && a.bottomY === b.bottomY && a.topColor === b.topColor && a.bottomColor === b.bottomColor
 }
 
 /**
@@ -74,13 +114,14 @@ export class BandFillPrimitive implements ISeriesPrimitive<Time> {
   private readonly _renderer: IPrimitivePaneRenderer
   private readonly _paneViews: readonly IPrimitivePaneView[]
 
-  constructor() {
+  /** `bottom` draws under every series of the pane; `normal` with its host series. */
+  constructor(zOrder: 'bottom' | 'normal' = 'bottom') {
     this._renderer = {
       draw: (target) => this.draw(target)
     }
     this._paneViews = [
       {
-        zOrder: () => 'bottom',
+        zOrder: () => zOrder,
         renderer: () => (this._points.length >= 2 ? this._renderer : null)
       }
     ]
@@ -123,12 +164,22 @@ export class BandFillPrimitive implements ISeriesPrimitive<Time> {
       const yUpper = series.priceToCoordinate(bar.upper)
       const yLower = series.priceToCoordinate(bar.lower)
       if (x == null || yUpper == null || yLower == null) continue
-      points.push({
+      const point: ViewPoint = {
         x,
         upperY: Math.min(yUpper, yLower),
         lowerY: Math.max(yUpper, yLower),
         color: bar.color
-      })
+      }
+      if (bar.breakBefore) point.breakBefore = true
+      const gradient = bar.gradient
+      if (gradient) {
+        const topY = series.priceToCoordinate(gradient.topValue)
+        const bottomY = series.priceToCoordinate(gradient.bottomValue)
+        if (topY != null && bottomY != null) {
+          point.gradient = { topY, bottomY, topColor: gradient.topColor, bottomColor: gradient.bottomColor }
+        }
+      }
+      points.push(point)
     }
     return points
   }
@@ -157,7 +208,15 @@ export class BandFillPrimitive implements ISeriesPrimitive<Time> {
           ctx.lineTo(point.x * horizontal, point.lowerY * vertical)
         }
         ctx.closePath()
-        ctx.fillStyle = last.color
+        const gradient = last.gradient
+        if (gradient && gradient.topY !== gradient.bottomY) {
+          const paint = ctx.createLinearGradient(0, gradient.topY * vertical, 0, gradient.bottomY * vertical)
+          paint.addColorStop(0, gradient.topColor)
+          paint.addColorStop(1, gradient.bottomColor)
+          ctx.fillStyle = paint
+        } else {
+          ctx.fillStyle = gradient ? gradient.topColor : last.color
+        }
         ctx.fill()
       }
       const seed = points[0]
@@ -167,7 +226,10 @@ export class BandFillPrimitive implements ISeriesPrimitive<Time> {
         const point = points[i]
         const previous = points[i - 1]
         if (!point || !previous) continue
-        if (point.color !== previous.color) {
+        if (point.breakBefore) {
+          paint(run)
+          run = [point]
+        } else if (point.color !== previous.color || !sameGradient(point.gradient, previous.gradient)) {
           paint(run)
           run = [previous, point]
         } else {
