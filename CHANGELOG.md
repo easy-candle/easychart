@@ -5,6 +5,8 @@ Versions follow [Semantic Versioning](https://semver.org): within a major versio
 
 ## [Unreleased]
 
+## [1.6.0]
+
 - Indicator inputs take `inline`: inputs with the same id (in one group) share a row in the settings dialog, at the place of the first, each with its label before its field. New `indicatorInputRows`.
 - Pick on the chart: `time` and `number` inputs take `pick`, and the settings dialog shows a button on their row that hides the dialog until the user clicks in the price pane (a time and a price on one row take one click; the bar time is snapped, also past the last bar, and the price rounded to the chart's precision; Escape or Cancel keeps the old values). New store `chartInteraction` in `EasyChartStores` (optional there: `EasyChartProvider` makes one when it is missing; `createChartInteractionStore`, `useChartInteraction()`), with `pickPoint(prompt)` (a promise of the point, or null), `finishPick` and the settings dialog to show (`openSettings`, `claimSettings`, `closeSettings`), so a host can open an instance's settings itself. `EasyChart` answers picks and shows the prompt over the chart.
 - Inputs take `confirm`: `confirmIndicatorInputs(stores, instanceId)` asks for them when an instance is added (one pick per inline row of pickable inputs, then the settings dialog for the others; cancelling a pick removes the instance). The indicator library and the legend's "add another" button call it; hosts that add instances themselves call it too. New `hasConfirmInputs`, `confirmPickSteps`, `pickPrompt` and `pickedSettings`.
