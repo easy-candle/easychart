@@ -9,9 +9,11 @@ export {
 export {
   ChartAppearanceContext,
   DEFAULT_CHART_FONT_SIZE,
+  HIDDEN_PRICE_TEXT,
   chartLegendScale,
   mergeColorOverrides,
   mergeCrosshairSettings,
+  priceScaleVisibility,
   resolveChartFontSize,
   useChartAppearanceOverrides,
   type ChartAppearanceOverrides,

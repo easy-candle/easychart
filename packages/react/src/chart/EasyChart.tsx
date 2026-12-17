@@ -110,6 +110,7 @@ import {
   chartLegendScale,
   mergeColorOverrides,
   mergeCrosshairSettings,
+  priceScaleVisibility,
   resolveChartFontSize,
   type ChartAppearanceOverrides,
   type EasyChartLayoutOptions
@@ -321,6 +322,12 @@ export type EasyChartProps = {
   colors?: ColorOverrides
   /** Crosshair settings on top of the stored ones, for this chart only. Not saved. */
   crosshair?: Partial<CrosshairSettings>
+  /**
+   * Hide every price value: the price scales on every pane (with their tick marks, last-value and
+   * price-line labels and the crosshair price label) and the OHLC legend values. The candles keep
+   * their shape, so the chart is read without numbers. Defaults to false.
+   */
+  hidePriceValues?: boolean
   /** Active indicator instance ids. Defaults to the `indicators` store, which the `ui` pieces edit. */
   indicators?: string[]
   /** Hide indicators the host does not allow (e.g. signed-out users). */
@@ -425,6 +432,7 @@ function EasyChartView({
   layout,
   colors: colorsProp,
   crosshair: crosshairProp,
+  hidePriceValues = false,
   indicators,
   isIndicatorAllowed,
   onIndicatorMigration,
@@ -516,6 +524,8 @@ function EasyChartView({
   const fontSize = resolveChartFontSize(layout)
   const fontSizeRef = useRef(fontSize)
   fontSizeRef.current = fontSize
+  const hidePriceValuesRef = useRef(hidePriceValues)
+  hidePriceValuesRef.current = hidePriceValues
   const appearanceRef = useRef(appearance)
   appearanceRef.current = appearance
   const legendStyle = useMemo<CSSProperties>(() => {
@@ -1556,7 +1566,12 @@ function EasyChartView({
     for (const order of zOrders) applyZOrder(chart, order.paneIndex, order.keys)
     if (usesLeftScale !== leftScaleRef.current) {
       leftScaleRef.current = usesLeftScale
-      chart.applyOptions({ leftPriceScale: { visible: usesLeftScale, borderColor: paletteRef.current.scaleBorder } })
+      chart.applyOptions({
+        leftPriceScale: {
+          visible: priceScaleVisibility(hidePriceValuesRef.current, usesLeftScale).left,
+          borderColor: paletteRef.current.scaleBorder
+        }
+      })
     }
 
     for (const level of levels) {
@@ -1617,6 +1632,7 @@ function EasyChartView({
       height: Math.max(container.clientHeight, 1),
       ...chartThemeOptions(palette, fontSizeRef.current),
       rightPriceScale: {
+        visible: priceScaleVisibility(hidePriceValuesRef.current, false).right,
         borderColor: palette.scaleBorder,
         mode: settings.priceScale.mode,
         invertScale: settings.priceScale.invertScale,
@@ -1855,15 +1871,17 @@ function EasyChartView({
       ...stored,
       crosshair: mergeCrosshairSettings(stored.crosshair, appearance.crosshair)
     }
+    const scales = priceScaleVisibility(hidePriceValues, leftScaleRef.current)
     chart.applyOptions({
       ...chartThemeOptions(palette, fontSize),
       rightPriceScale: {
+        visible: scales.right,
         borderColor: palette.scaleBorder,
         mode: settings.priceScale.mode,
         invertScale: settings.priceScale.invertScale,
         autoScale: settings.priceScale.autoScale
       },
-      leftPriceScale: { borderColor: palette.scaleBorder },
+      leftPriceScale: { visible: scales.left, borderColor: palette.scaleBorder },
       timeScale: {
         borderColor: palette.scaleBorder,
         timeVisible: settings.timeScale.timeVisible,
@@ -1889,7 +1907,7 @@ function EasyChartView({
         }
       }
     })
-  }, [theme, chartSettings, palette, chartStores, appearance, fontSize])
+  }, [theme, chartSettings, palette, chartStores, appearance, fontSize, hidePriceValues])
 
   // Keep the main series colors in sync with the chart settings.
   useEffect(() => {
@@ -2016,6 +2034,7 @@ function EasyChartView({
                   candles={candles}
                   pricePrecision={pricePrecision}
                   theme={theme}
+                  hideValues={hidePriceValues}
                 />
               )}
               <LegendPaneContext.Provider value={legendPane}>{legend}</LegendPaneContext.Provider>

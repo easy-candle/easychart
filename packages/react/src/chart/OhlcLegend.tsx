@@ -14,6 +14,7 @@ import type { Candle } from '@easy-candle/easychart-core/candleUtils'
 import { formatAssetPrice } from '@easy-candle/easychart-core/pricePrecision'
 import type { ChartTheme } from '@easy-candle/easychart-core/palettes'
 import { useChartSettings } from '../EasyChartProvider'
+import { HIDDEN_PRICE_TEXT } from './chartAppearance'
 
 const UP_COLOR = '#22c55e'
 const DOWN_COLOR = '#ef4444'
@@ -75,6 +76,8 @@ type OhlcLegendProps = {
   candles: Candle[]
   pricePrecision: number
   theme: ChartTheme
+  /** Show a placeholder instead of the prices (EasyChart `hidePriceValues`). */
+  hideValues?: boolean
 }
 
 function ohlcLegendPropsEqual(prev: OhlcLegendProps, next: OhlcLegendProps): boolean {
@@ -83,6 +86,7 @@ function ohlcLegendPropsEqual(prev: OhlcLegendProps, next: OhlcLegendProps): boo
     prev.series === next.series &&
     prev.pricePrecision === next.pricePrecision &&
     prev.theme === next.theme &&
+    prev.hideValues === next.hideValues &&
     sameLastBarOhlc(prev.candles, next.candles)
   )
 }
@@ -92,8 +96,11 @@ export default memo(function OhlcLegend({
   series,
   candles,
   pricePrecision,
-  theme
+  theme,
+  hideValues = false
 }: OhlcLegendProps): ReactNode {
+  const price = (value: number): string =>
+    hideValues ? HIDDEN_PRICE_TEXT : formatAssetPrice(value, pricePrecision)
   const timezone = useChartSettings((s) => s.timezone)
   const [bar, setBar] = useState<LegendBar | null>(null)
   const pinnedTimeRef = useRef<number | null>(null)
@@ -153,7 +160,7 @@ export default memo(function OhlcLegend({
       {line ? (
         <span style={ITEM_STYLE}>
           <span style={LABEL_STYLE}>Price</span>
-          <span style={{ color: UP_COLOR }}>{formatAssetPrice(bar.value, pricePrecision)}</span>
+          <span style={{ color: UP_COLOR }}>{price(bar.value)}</span>
         </span>
       ) : (
         (() => {
@@ -164,19 +171,19 @@ export default memo(function OhlcLegend({
             <>
               <span style={ITEM_STYLE}>
                 <span style={LABEL_STYLE}>O</span>
-                <span style={{ color }}>{formatAssetPrice(ohlc.open, pricePrecision)}</span>
+                <span style={{ color }}>{price(ohlc.open)}</span>
               </span>
               <span style={ITEM_STYLE}>
                 <span style={LABEL_STYLE}>H</span>
-                <span style={{ color }}>{formatAssetPrice(ohlc.high, pricePrecision)}</span>
+                <span style={{ color }}>{price(ohlc.high)}</span>
               </span>
               <span style={ITEM_STYLE}>
                 <span style={LABEL_STYLE}>L</span>
-                <span style={{ color }}>{formatAssetPrice(ohlc.low, pricePrecision)}</span>
+                <span style={{ color }}>{price(ohlc.low)}</span>
               </span>
               <span style={ITEM_STYLE}>
                 <span style={LABEL_STYLE}>C</span>
-                <span style={{ color }}>{formatAssetPrice(ohlc.close, pricePrecision)}</span>
+                <span style={{ color }}>{price(ohlc.close)}</span>
               </span>
             </>
           )

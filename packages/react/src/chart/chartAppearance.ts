@@ -69,3 +69,18 @@ export const ChartAppearanceContext = createContext<ChartAppearanceOverrides>(EM
 export function useChartAppearanceOverrides(): ChartAppearanceOverrides {
   return useContext(ChartAppearanceContext)
 }
+
+/** What the OHLC legend shows in place of a value while `hidePriceValues` is on. */
+export const HIDDEN_PRICE_TEXT = '•••'
+
+/**
+ * Price scale visibility for `hidePriceValues`. Hiding the scales takes their tick marks, the
+ * last-value and price-line labels and the crosshair price label with them, on every pane; the
+ * candles keep their shape. `leftInUse`: a study has put a scale on the left.
+ */
+export function priceScaleVisibility(
+  hidePriceValues: boolean,
+  leftInUse: boolean
+): { right: boolean; left: boolean } {
+  return { right: !hidePriceValues, left: leftInUse && !hidePriceValues }
+}

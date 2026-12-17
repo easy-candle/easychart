@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { LineStyle } from 'lightweight-charts'
 import {
   DEFAULT_CHART_FONT_SIZE,
+  HIDDEN_PRICE_TEXT,
   chartLegendScale,
   mergeColorOverrides,
   mergeCrosshairSettings,
+  priceScaleVisibility,
   resolveChartFontSize
 } from './chartAppearance'
 import { DEFAULT_CROSSHAIR } from '../state/chartSettings'
@@ -66,5 +68,22 @@ describe('mergeColorOverrides', () => {
       text: '#ffffff'
     })
     expect(stored.text).toBe('#cccccc')
+  })
+})
+
+describe('priceScaleVisibility', () => {
+  it('hides the right scale, and the left one when a study uses it', () => {
+    expect(priceScaleVisibility(true, false)).toEqual({ right: false, left: false })
+    expect(priceScaleVisibility(true, true)).toEqual({ right: false, left: false })
+  })
+
+  it('shows the right scale, and the left one only when in use', () => {
+    expect(priceScaleVisibility(false, false)).toEqual({ right: true, left: false })
+    expect(priceScaleVisibility(false, true)).toEqual({ right: true, left: true })
+  })
+
+  it('has a visible placeholder for the legend values', () => {
+    expect(HIDDEN_PRICE_TEXT.length).toBeGreaterThan(0)
+    expect(HIDDEN_PRICE_TEXT).not.toMatch(/\d/)
   })
 })
