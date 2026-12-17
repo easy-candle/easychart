@@ -2,6 +2,11 @@ import { useCallback, useMemo, useRef, type ReactNode, type RefObject } from 're
 import { LineStyle } from 'lightweight-charts'
 import { resolveChartPalette, type ChartSettingsState } from '../state/chartSettings'
 import { useChartSettings } from '../EasyChartProvider'
+import {
+  mergeColorOverrides,
+  mergeCrosshairSettings,
+  useChartAppearanceOverrides
+} from '../chart/chartAppearance'
 import { PASSIVE } from '../drawing/svgStyles'
 import { useChartLayer, type Point } from './ChartLayers'
 
@@ -52,9 +57,11 @@ export function useHaircross(): Haircross {
 /** Crosshair lines drawn inside a layer SVG, styled from chart settings. */
 export function HaircrossLines({ haircross }: { haircross: Haircross }): ReactNode {
   const { theme, coords } = useChartLayer()
+  const overrides = useChartAppearanceOverrides()
   const colors = useChartSettings((s: ChartSettingsState) => s.colors)
-  const crosshair = useChartSettings((s: ChartSettingsState) => s.crosshair)
-  const palette = resolveChartPalette(theme, colors)
+  const storedCrosshair = useChartSettings((s: ChartSettingsState) => s.crosshair)
+  const crosshair = mergeCrosshairSettings(storedCrosshair, overrides.crosshair)
+  const palette = resolveChartPalette(theme, mergeColorOverrides(colors, overrides.colors))
   const { plotRight, height } = coords.plotSize()
   return (
     <g

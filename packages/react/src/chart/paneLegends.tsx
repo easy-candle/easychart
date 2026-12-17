@@ -59,7 +59,8 @@ export function PaneLegendSlots({
   container,
   oscillatorIds,
   paneOf,
-  content
+  content,
+  scale = 1
 }: {
   chart: IChartApi
   container: HTMLElement
@@ -67,6 +68,8 @@ export function PaneLegendSlots({
   oscillatorIds: readonly string[]
   paneOf: (id: string) => number
   content: ReactNode
+  /** Legend zoom, from the chart font size (1 = default). */
+  scale?: number
 }) {
   const [tops, setTops] = useState<number[]>([])
   const count = oscillatorIds.length
@@ -109,7 +112,7 @@ export function PaneLegendSlots({
         const top = tops[index]
         if (top == null || !Number.isFinite(top)) return null
         return (
-          <div key={id} style={{ ...SLOT_STYLE, top: top + 4 }}>
+          <div key={id} style={scale === 1 ? { ...SLOT_STYLE, top: top + 4 } : { ...SLOT_STYLE, top: (top + 4) / scale, zoom: scale }}>
             <LegendPaneContext.Provider value={{ pane: index + 1, split: true, paneOf }}>
               {content}
             </LegendPaneContext.Provider>

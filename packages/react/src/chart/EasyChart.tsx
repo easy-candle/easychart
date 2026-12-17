@@ -104,7 +104,16 @@ import { formatSessionCandleTime, unixSecondsFromChartTime } from '@easy-candle/
 import { chartTickMarkFormatter } from './timeAxis'
 import type { ChartPalette, ChartTheme } from '@easy-candle/easychart-core/palettes'
 import { mergedFillStyle, mergedLevelStyle, mergedPlotStyle } from '../state/indicatorStyles'
-import { resolveChartPalette } from '../state/chartSettings'
+import { resolveChartPalette, type ColorOverrides, type CrosshairSettings } from '../state/chartSettings'
+import {
+  ChartAppearanceContext,
+  chartLegendScale,
+  mergeColorOverrides,
+  mergeCrosshairSettings,
+  resolveChartFontSize,
+  type ChartAppearanceOverrides,
+  type EasyChartLayoutOptions
+} from './chartAppearance'
 import {
   EasyChartProvider,
   useChartSettings,
@@ -176,11 +185,15 @@ function chartLocalization(
   }
 }
 
-function chartThemeOptions(palette: ChartPalette): {
+function chartThemeOptions(
+  palette: ChartPalette,
+  fontSize: number
+): {
   layout: {
     background: { type: ColorType.Solid; color: string }
     textColor: string
     fontFamily: string
+    fontSize: number
   }
   grid: { vertLines: { color: string }; horzLines: { color: string } }
 } {
@@ -188,7 +201,8 @@ function chartThemeOptions(palette: ChartPalette): {
     layout: {
       background: { type: ColorType.Solid, color: palette.background },
       textColor: palette.text,
-      fontFamily: UI_FONT_STACK
+      fontFamily: UI_FONT_STACK,
+      fontSize
     },
     grid: {
       vertLines: { color: palette.grid },
@@ -298,6 +312,15 @@ export type EasyChartProps = {
   theme: ChartTheme
   /** Decimal places for prices. Defaults to a guess from `symbol` and `candles`. */
   pricePrecision?: number
+  /** Chart text options (`fontSize` for axis and price labels; the legends scale with it). */
+  layout?: EasyChartLayoutOptions
+  /**
+   * Colors on top of the stored chart settings, for this chart only. They are not saved, so the
+   * user's own colors come back when the prop is removed.
+   */
+  colors?: ColorOverrides
+  /** Crosshair settings on top of the stored ones, for this chart only. Not saved. */
+  crosshair?: Partial<CrosshairSettings>
   /** Active indicator instance ids. Defaults to the `indicators` store, which the `ui` pieces edit. */
   indicators?: string[]
   /** Hide indicators the host does not allow (e.g. signed-out users). */
@@ -399,6 +422,9 @@ function EasyChartView({
   chartType = 'candlestick',
   theme,
   pricePrecision: pricePrecisionProp,
+  layout,
+  colors: colorsProp,
+  crosshair: crosshairProp,
   indicators,
   isIndicatorAllowed,
   onIndicatorMigration,
@@ -473,7 +499,29 @@ function EasyChartView({
   const indicatorStyles = useIndicatorStyles((s) => s.byId)
   const chartSettings = useChartSettings()
   const colorOverrides = useChartSettings((s) => s.colors)
-  const palette = useMemo(() => resolveChartPalette(theme, colorOverrides), [theme, colorOverrides])
+  // Keyed by value, so inline objects from the host do not re-apply options on every render.
+  const colorsKey = colorsProp ? JSON.stringify(colorsProp) : ''
+  const crosshairKey = crosshairProp ? JSON.stringify(crosshairProp) : ''
+  const appearance = useMemo<ChartAppearanceOverrides>(
+    () => ({
+      colors: colorsKey ? (JSON.parse(colorsKey) as ColorOverrides) : undefined,
+      crosshair: crosshairKey ? (JSON.parse(crosshairKey) as Partial<CrosshairSettings>) : undefined
+    }),
+    [colorsKey, crosshairKey]
+  )
+  const palette = useMemo(
+    () => resolveChartPalette(theme, mergeColorOverrides(colorOverrides, appearance.colors)),
+    [theme, colorOverrides, appearance.colors]
+  )
+  const fontSize = resolveChartFontSize(layout)
+  const fontSizeRef = useRef(fontSize)
+  fontSizeRef.current = fontSize
+  const appearanceRef = useRef(appearance)
+  appearanceRef.current = appearance
+  const legendStyle = useMemo<CSSProperties>(() => {
+    const scale = chartLegendScale(layout)
+    return scale === 1 ? LEGEND_STYLE : { ...LEGEND_STYLE, zoom: scale }
+  }, [fontSize])
   const paletteRef = useRef(palette)
   paletteRef.current = palette
   /** Whether the left price scale is shown for a study with `priceScale: 'left'`. */
@@ -1559,11 +1607,15 @@ function EasyChartView({
     const container = containerRef.current
     if (!container) return undefined
 
-    const settings = chartStores.chartSettings.getState()
+    const stored = chartStores.chartSettings.getState()
+    const settings = {
+      ...stored,
+      crosshair: mergeCrosshairSettings(stored.crosshair, appearanceRef.current.crosshair)
+    }
     const chart = createChart(container, {
       width: container.clientWidth,
       height: Math.max(container.clientHeight, 1),
-      ...chartThemeOptions(palette),
+      ...chartThemeOptions(palette, fontSizeRef.current),
       rightPriceScale: {
         borderColor: palette.scaleBorder,
         mode: settings.priceScale.mode,
@@ -1798,9 +1850,13 @@ function EasyChartView({
   useEffect(() => {
     const chart = chartRef.current
     if (!chart) return
-    const settings = chartStores.chartSettings.getState()
+    const stored = chartStores.chartSettings.getState()
+    const settings = {
+      ...stored,
+      crosshair: mergeCrosshairSettings(stored.crosshair, appearance.crosshair)
+    }
     chart.applyOptions({
-      ...chartThemeOptions(palette),
+      ...chartThemeOptions(palette, fontSize),
       rightPriceScale: {
         borderColor: palette.scaleBorder,
         mode: settings.priceScale.mode,
@@ -1833,7 +1889,7 @@ function EasyChartView({
         }
       }
     })
-  }, [theme, chartSettings, palette, chartStores])
+  }, [theme, chartSettings, palette, chartStores, appearance, fontSize])
 
   // Keep the main series colors in sync with the chart settings.
   useEffect(() => {
@@ -1949,9 +2005,10 @@ function EasyChartView({
     <div style={FILL}>
       <div ref={containerRef} style={FILL} />
       {chartReady && (
+        <ChartAppearanceContext.Provider value={appearance}>
         <StudyCursorContext.Provider value={studyCursor}>
           {(showOhlcLegend || legend != null) && (
-            <div style={LEGEND_STYLE}>
+            <div style={legendStyle}>
               {showOhlcLegend && (
                 <OhlcLegend
                   chart={chartReady.chart}
@@ -1971,6 +2028,7 @@ function EasyChartView({
               oscillatorIds={oscillatorIds}
               paneOf={legendPane.paneOf}
               content={paneLegend}
+              scale={chartLegendScale(layout)}
             />
           )}
           {smcScene && (
@@ -1995,6 +2053,7 @@ function EasyChartView({
             {children}
           </ChartLayers>
         </StudyCursorContext.Provider>
+        </ChartAppearanceContext.Provider>
       )}
       {empty && (
         <div style={{ ...EMPTY_STYLE, background: EMPTY_BACKGROUND[theme] }}>
