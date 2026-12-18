@@ -108,6 +108,7 @@ import { resolveChartPalette, type ColorOverrides, type CrosshairSettings } from
 import {
   ChartAppearanceContext,
   chartLegendScale,
+  legendRightInset,
   mergeColorOverrides,
   mergeCrosshairSettings,
   priceScaleVisibility,
@@ -528,10 +529,13 @@ function EasyChartView({
   hidePriceValuesRef.current = hidePriceValues
   const appearanceRef = useRef(appearance)
   appearanceRef.current = appearance
+  /** The right price scale's width, so the legend wraps before it (see `legendRightInset`). */
+  const [rightScaleWidth, setRightScaleWidth] = useState(0)
   const legendStyle = useMemo<CSSProperties>(() => {
     const scale = chartLegendScale(layout)
-    return scale === 1 ? LEGEND_STYLE : { ...LEGEND_STYLE, zoom: scale }
-  }, [fontSize])
+    const right = legendRightInset(rightScaleWidth, scale)
+    return scale === 1 ? { ...LEGEND_STYLE, right } : { ...LEGEND_STYLE, right, zoom: scale }
+  }, [fontSize, rightScaleWidth])
   const paletteRef = useRef(palette)
   paletteRef.current = palette
   /** Whether the left price scale is shown for a study with `priceScale: 'left'`. */
@@ -2016,6 +2020,29 @@ function EasyChartView({
     }),
     [overlays, pricePrecision, currentCandle?.time, lastCandleTime]
   )
+  // The pane narrows when the price scale widens, so a time scale size change covers both.
+  useEffect(() => {
+    const chart = chartReady?.chart
+    if (!chart) return
+    const measure = (): void => {
+      try {
+        const width = chart.priceScale('right').width()
+        setRightScaleWidth((prev) => (prev === width ? prev : width))
+      } catch {
+        // chart removed
+      }
+    }
+    measure()
+    const timeScale = chart.timeScale()
+    timeScale.subscribeSizeChange(measure)
+    return () => {
+      try {
+        timeScale.unsubscribeSizeChange(measure)
+      } catch {
+        // chart removed
+      }
+    }
+  }, [chartReady])
   const smcOverlay = overlays.find((item) => item.type === 'smc')
   const smcScene = smcOverlay?.type === 'smc' ? smcOverlay.scene : null
 

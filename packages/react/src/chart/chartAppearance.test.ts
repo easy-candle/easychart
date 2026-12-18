@@ -4,6 +4,8 @@ import {
   DEFAULT_CHART_FONT_SIZE,
   HIDDEN_PRICE_TEXT,
   chartLegendScale,
+  legendRightInset,
+  LEGEND_SCALE_GAP,
   mergeColorOverrides,
   mergeCrosshairSettings,
   priceScaleVisibility,
@@ -85,5 +87,21 @@ describe('priceScaleVisibility', () => {
   it('has a visible placeholder for the legend values', () => {
     expect(HIDDEN_PRICE_TEXT.length).toBeGreaterThan(0)
     expect(HIDDEN_PRICE_TEXT).not.toMatch(/\d/)
+  })
+})
+
+describe('legendRightInset', () => {
+  it('ends the legend before the right price scale', () => {
+    expect(legendRightInset(60, 1)).toBe(60 + LEGEND_SCALE_GAP)
+  })
+
+  it('divides by the legend zoom, since CSS zoom scales the offset too', () => {
+    expect(legendRightInset(80, 1.75) * 1.75).toBeCloseTo(80 + LEGEND_SCALE_GAP, 10)
+  })
+
+  it('treats a hidden or unknown scale as no width', () => {
+    expect(legendRightInset(0, 1)).toBe(LEGEND_SCALE_GAP)
+    expect(legendRightInset(null, 1)).toBe(LEGEND_SCALE_GAP)
+    expect(legendRightInset(Number.NaN, 0)).toBe(LEGEND_SCALE_GAP)
   })
 })

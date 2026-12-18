@@ -22,8 +22,11 @@ const DOWN_COLOR = '#ef4444'
 // Inline so the legend renders the same without the host's Tailwind.
 const BASE_BAR_STYLE: CSSProperties = {
   display: 'flex',
+  // Wraps inside the legend box (which ends before the price scale) instead of running over it.
+  flexWrap: 'wrap',
   alignItems: 'center',
-  gap: 10,
+  columnGap: 10,
+  rowGap: 0,
   padding: '4px 10px',
   borderRadius: 4,
   backdropFilter: 'blur(4px)',

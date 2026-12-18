@@ -27,6 +27,20 @@ export function chartLegendScale(layout?: EasyChartLayoutOptions | null): number
   return resolveChartFontSize(layout) / DEFAULT_CHART_FONT_SIZE
 }
 
+/** Gap between the top-left legend and the right price scale, in CSS px. */
+export const LEGEND_SCALE_GAP = 4
+
+/**
+ * The legend's `right` offset, so it wraps before the right price scale instead of running over
+ * it (a big legend font on a narrow chart). The legend is zoomed by `scale`, and CSS zoom scales
+ * its own offsets too, so the offset is divided by it.
+ */
+export function legendRightInset(priceScaleWidth: number | null | undefined, scale: number): number {
+  const width = Number.isFinite(priceScaleWidth) && (priceScaleWidth as number) > 0 ? (priceScaleWidth as number) : 0
+  const zoom = Number.isFinite(scale) && scale > 0 ? scale : 1
+  return (width + LEGEND_SCALE_GAP) / zoom
+}
+
 /** Host overrides on top of the stored chart settings. They are never written to storage. */
 export type ChartAppearanceOverrides = {
   colors?: ColorOverrides
