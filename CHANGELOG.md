@@ -5,6 +5,13 @@ Versions follow [Semantic Versioning](https://semver.org): within a major versio
 
 ## [Unreleased]
 
+## [1.7.0]
+
+- `EasyChart` takes `layout.fontSize`, passed to the chart; pane legends scale with it.
+- `EasyChart` takes `colors` and `crosshair`, which override the stored chart settings for that chart without saving them. New `chartAppearance` helpers.
+- `EasyChart` takes `hidePriceValues`, which hides the price scales and the values in the OHLC legend (for example while viewers are asked where price goes next).
+- The OHLC legend ends before the right price scale and wraps, instead of running over the scale at large font sizes.
+
 ## [1.6.0]
 
 - Indicator inputs take `inline`: inputs with the same id (in one group) share a row in the settings dialog, at the place of the first, each with its label before its field. New `indicatorInputRows`.
